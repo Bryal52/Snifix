@@ -96,6 +96,8 @@ swift run snifix-selftest   # проверка прокси на настоящ�
 
 Swift, SwiftUI, SwiftNIO, swift-nio-ssl, swift-nio-http2 и swift-certificates. Порт по умолчанию — 9090.
 
+При первой сборке `build.sh` создаёт в связке ключей локальный сертификат подписи «Snifix Local Signing» и дальше подписывает им каждую сборку. Поэтому доступ к ключу сертификата Snifix в Связке ключей нужно разрешить только один раз, а не после каждого обновления.
+
 Windows‑версия лежит в папке `windows/`: .NET 10, Avalonia, Titanium.Web.Proxy, Jint. Собирается и проверяется на Windows автоматически в GitHub Actions; вручную:
 
 ```sh

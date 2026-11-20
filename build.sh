@@ -43,8 +43,29 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
+# Signed with the same local certificate every time: the Keychain then recognises Snifix after each update
+# and asks for the password only once. Ad-hoc signing (a new identity per build) asked after every build.
+SIGN_NAME="Snifix Local Signing"
+signing_identity() {
+  security find-identity -p codesigning 2>/dev/null | awk -v n="\"$SIGN_NAME\"" 'index($0, n) { print $2; exit }'
+}
+IDENTITY=$(signing_identity)
+if [ -z "$IDENTITY" ]; then
+  echo "Creating the local signing certificate \"$SIGN_NAME\" (once per Mac)"
+  TMP=$(mktemp -d)
+  printf '[req]\ndistinguished_name = dn\nprompt = no\nx509_extensions = v3\n[dn]\nCN = %s\n[v3]\nbasicConstraints = critical, CA:FALSE\nkeyUsage = critical, digitalSignature\nextendedKeyUsage = critical, codeSigning\n' "$SIGN_NAME" > "$TMP/ext.cnf"
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -keyout "$TMP/key.pem" -out "$TMP/cert.pem" -config "$TMP/ext.cnf" 2>/dev/null
+  PASS=$(/usr/bin/openssl rand -hex 16)
+  /usr/bin/openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" -name "$SIGN_NAME" -out "$TMP/id.p12" -passout "pass:$PASS"
+  # Only codesign may use the key without asking
+  security import "$TMP/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$PASS" -T /usr/bin/codesign >/dev/null
+  rm -f "$TMP/key.pem" "$TMP/id.p12" "$TMP/cert.pem" "$TMP/ext.cnf"
+  rmdir "$TMP"
+  IDENTITY=$(signing_identity)
+fi
+
 # Hardened runtime: no code injection (DYLD_INSERT_LIBRARIES, debuggers) into the app that holds the CA key
-codesign --force --options runtime --sign - "$APP"
+codesign --force --options runtime --sign "${IDENTITY:--}" "$APP"
 
 # Quit a running copy first: it puts the Mac's proxy settings back on exit
 if pgrep -x Snifix >/dev/null; then
