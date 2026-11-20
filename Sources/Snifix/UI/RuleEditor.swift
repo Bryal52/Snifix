@@ -167,7 +167,7 @@ struct MapLocalFields: View {
             }
             HStack {
                 Text("Status").font(.system(size: 12)).foregroundStyle(.secondary)
-                TextField("200", value: $rule.mapLocal.statusCode, format: .number.grouping(.never))
+                NumberField(value: $rule.mapLocal.statusCode, placeholder: "200")
                     .textFieldStyle(.roundedBorder).frame(width: 70)
                 Menu("Preset") {
                     ForEach([200, 201, 204, 301, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503], id: \.self) { code in

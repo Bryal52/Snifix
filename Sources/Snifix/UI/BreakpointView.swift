@@ -123,7 +123,7 @@ struct BreakpointsView: View {
             } else {
                 HStack {
                     Text("Status").foregroundStyle(.secondary)
-                    TextField("", value: d.statusCode, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 80)
+                    NumberField(value: d.statusCode).textFieldStyle(.roundedBorder).frame(width: 80)
                     Text(url(b)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -249,6 +249,16 @@ struct ComposeView: View {
         }
         .frame(minWidth: 900, minHeight: 560)
         .background(Theme.background)
+        #if DEBUG
+        // SNIFIX_SNAPSHOT_COMPOSE_SEND=N presses Send N times, 1.5 s apart (for checking the window)
+        .task {
+            guard let n = Int(ProcessInfo.processInfo.environment["SNIFIX_SNAPSHOT_COMPOSE_SEND"] ?? "") else { return }
+            for _ in 0..<n {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                send()
+            }
+        }
+        #endif
     }
 
     // MARK: Request
@@ -330,10 +340,14 @@ struct ComposeView: View {
                 if let d = state.lastDuration { Text(formatDuration(d)).font(.system(size: 11)).foregroundStyle(.secondary) }
             }
             if state.response != nil {
-                let response = Binding(get: { state.response ?? EditableMessage() }, set: { state.response = $0; state.responseEdited = true })
+                let response = Binding(get: { state.response ?? EditableMessage() }, set: {
+                    state.response = $0
+                    state.responseEdited = true
+                    followMock()
+                })
                 HStack {
                     Text("Status").font(.system(size: 12)).foregroundStyle(.secondary)
-                    TextField("", value: response.statusCode, format: .number.grouping(.never))
+                    NumberField(value: response.statusCode)
                         .textFieldStyle(.roundedBorder).frame(width: 70)
                     Spacer()
                     GoldSegments(items: ["Headers", "Body"].map(TabName.init), selection: Binding(
@@ -349,6 +363,7 @@ struct ComposeView: View {
                             state.response?.body = text
                             state.response?.bodyEdited = true
                             state.responseEdited = true
+                            followMock()
                         }
                         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
                     }
@@ -358,12 +373,14 @@ struct ComposeView: View {
                 HStack(spacing: 8) {
                     Button("Format JSON") {
                         if let b = state.response?.body { state.response?.body = JSONPretty.format(b) }
+                        followMock()
                     }
                     .buttonStyle(.borderless).font(.system(size: 11))
                     if state.responseEdited, let o = state.original {
                         Button("Restore Server Response") {
                             state.response = EditableMessage(response: o)
                             state.responseEdited = false
+                            followMock()
                         }
                         .buttonStyle(.borderless).font(.system(size: 11))
                     }
@@ -371,17 +388,40 @@ struct ComposeView: View {
                     if let id = state.mockRuleID, model.rules.rules.contains(where: { $0.id == id && $0.enabled }) {
                         Button("Stop Mocking") { setMock(enabled: false) }
                     }
-                    Button {
-                        applyMock()
-                    } label: {
-                        Label(state.mockRuleID == nil ? "Mock This Response" : "Update Mock", systemImage: "doc.badge.arrow.up")
+                    if mocking {
+                        Label("Mock on · edits are saved", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.green)
+                    } else {
+                        Button {
+                            applyMock()
+                        } label: {
+                            Label("Mock This Response", systemImage: "doc.badge.arrow.up")
+                        }
+                        .buttonStyle(.borderedProminent).tint(Theme.amber).controlSize(.large)
+                        .help("Creates a Map Local rule: the app receives this response instead of the server's. Later edits are saved to it right away.")
                     }
-                    .buttonStyle(.borderedProminent).tint(Theme.amber).controlSize(.large)
-                    .help("Creates a Map Local rule: the app receives this response instead of the server's")
                 }
             } else {
-                EmptyState(symbol: "arrow.left.circle", title: state.sending ? "Sending…" : "No response yet",
-                           subtitle: "Press Send (⌘↩). The server's response appears here — edit it and mock it for the app.")
+                VStack(spacing: 14) {
+                    Spacer()
+                    EmptyState(symbol: "arrow.left.circle", title: state.sending ? "Sending…" : "No response yet",
+                               subtitle: "Press Send (⌘↩) to get the server's response, or write one yourself and mock it for the app — no request needed.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !state.sending {
+                        Button("Write a Response") {
+                            var r = EditableMessage()
+                            r.statusCode = 200
+                            r.headers = [HTTPHeader("Content-Type", "application/json; charset=utf-8")]
+                            r.body = "{\n  \n}"
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                state.response = r
+                                state.responseEdited = true
+                            }
+                        }
+                        .controlSize(.large)
+                    }
+                    Spacer()
+                }
             }
         }
         .padding(14)
@@ -414,7 +454,17 @@ struct ComposeView: View {
         }
     }
 
-    private func applyMock() {
+    /// The mock made from this window is on: its rule exists and is enabled.
+    private var mocking: Bool {
+        state.mockRuleID.map { id in model.rules.rules.contains { $0.id == id && $0.enabled } } ?? false
+    }
+
+    /// After "Mock This Response", every edit of the response goes into the rule at once — no extra button, no Send.
+    private func followMock() {
+        if mocking { applyMock(quietly: true) }
+    }
+
+    private func applyMock(quietly: Bool = false) {
         guard let edited = state.response else { return }
         let base = state.template ?? RequestData(method: "GET", scheme: "https", host: "", port: 443, path: "/", headers: [], body: Data())
         let request = state.request.apply(to: base)
@@ -436,7 +486,9 @@ struct ComposeView: View {
             model.rules.rules.append(rule)
         }
         state.mockRuleID = rule.id
-        model.showToast("The app now receives this response · Map Local “\(rule.name)”", symbol: "doc.badge.arrow.up.fill")
+        // Written to disk right away, so the mock is kept even if Snifix closes a moment later
+        model.flushRulesSave()
+        if !quietly { model.showToast("The app now receives this response · Map Local “\(rule.name)”", symbol: "doc.badge.arrow.up.fill") }
     }
 
     private func setMock(enabled: Bool) {

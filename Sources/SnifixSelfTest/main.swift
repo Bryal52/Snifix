@@ -322,7 +322,8 @@ check("Host names are validated", ProxyLimitsForTest.isValidHost("api.example.co
 check("Servers with only TLS 1.0 are refused", out.contains("502"), String(out.prefix(200)))
 
 let harFlows = sink.lock.withLock { Array(sink.flows.values) }
-var tokenFlow = harFlows.first!
+// HAR leaves out CONNECT tunnels, so the check needs an ordinary request
+var tokenFlow = harFlows.first { $0.request.method != "CONNECT" }!
 tokenFlow.request.headers.append(HTTPHeader("Authorization", "Bearer secret-token"))
 let har = String(decoding: Export.har([tokenFlow], redactSecrets: true), as: UTF8.self)
 check("HAR export removes tokens", !har.contains("secret-token") && har.contains("[removed by Snifix]"))

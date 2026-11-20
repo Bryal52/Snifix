@@ -180,10 +180,10 @@ struct MainToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
             Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.recording.toggle() }
+                model.recording.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    PulseDot(active: model.recording, color: .red)
+                    Circle().fill(model.recording ? Color.red : Color.secondary.opacity(0.5)).frame(width: 9, height: 9)
                     Text(model.recording ? "Recording" : "Paused").font(.system(size: 12, weight: .medium))
                 }
             }

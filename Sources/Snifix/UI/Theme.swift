@@ -76,26 +76,22 @@ struct GoldSegments<T: Hashable & Identifiable>: View {
     }
 }
 
-struct PulseDot: View {
-    var active: Bool
-    var color: Color = .red
-    @UIState private var pulse = false
+/// A whole-number field that applies each keystroke, without Return: a value typed just before pressing
+/// a button (Mock This Response, Save) is never lost.
+struct NumberField: View {
+    @Binding var value: Int
+    var placeholder = ""
+    @UIState private var text = ""
 
     var body: some View {
-        ZStack {
-            Circle().fill(color.opacity(active ? 0.35 : 0)).frame(width: 16, height: 16)
-                .scaleEffect(pulse ? 1.25 : 0.6).opacity(pulse ? 0 : 1)
-            Circle().fill(active ? color : Color.secondary.opacity(0.5)).frame(width: 9, height: 9)
-        }
-        .frame(width: 16, height: 16)
-        .onAppear { startPulse() }
-        .onChange(of: active) { startPulse() }
-    }
-
-    private func startPulse() {
-        pulse = false
-        guard active else { return }
-        withAnimation(.easeOut(duration: 1.3).repeatForever(autoreverses: false)) { pulse = true }
+        TextField(placeholder, text: $text)
+            .onAppear { text = String(value) }
+            .onChange(of: value) { if Int(text) != value { text = String(value) } }
+            .onChange(of: text) {
+                let digits = text.filter(\.isNumber)
+                if digits != text { text = digits; return }
+                if let n = Int(digits), n != value { value = n }
+            }
     }
 }
 
