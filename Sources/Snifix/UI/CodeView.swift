@@ -134,8 +134,20 @@ struct CodeView: NSViewRepresentable {
             lastText = text
             let selected = tv.selectedRanges
             tv.textStorage?.setAttributedString(Highlighter.attributed(text, json: parent.json || JSONPretty.isJSON(text)))
-            if parent.editable { tv.selectedRanges = selected.filter { $0.rangeValue.upperBound <= (text as NSString).length } }
-            if tv.selectedRanges.isEmpty { tv.setSelectedRange(NSRange(location: 0, length: 0)) }
+            // The caret stays where it was, cut to the new text. AppKit throws on an empty selection list, and that
+            // exception, thrown inside a SwiftUI update, broke the app's state and crashed it moments later.
+            tv.selectedRanges = parent.editable ? Self.clamped(selected, to: (text as NSString).length)
+                                                : [NSValue(range: NSRange(location: 0, length: 0))]
+        }
+
+        /// Selection ranges cut to `length`; never empty.
+        static func clamped(_ ranges: [NSValue], to length: Int) -> [NSValue] {
+            let cut = ranges.map { value -> NSValue in
+                let r = value.rangeValue
+                let location = min(r.location, length)
+                return NSValue(range: NSRange(location: location, length: min(r.length, length - location)))
+            }
+            return cut.isEmpty ? [NSValue(range: NSRange(location: length, length: 0))] : cut
         }
 
         func textDidChange(_ notification: Notification) {
