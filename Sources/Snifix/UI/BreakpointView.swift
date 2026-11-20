@@ -252,6 +252,17 @@ struct ComposeView: View {
         #if DEBUG
         // SNIFIX_SNAPSHOT_COMPOSE_SEND=N presses Send N times, 1.5 s apart (for checking the window)
         .task {
+            // SNIFIX_SNAPSHOT_COMPOSE_MOCKS="a|a|b" saves each body as a mock, as if from a new window each time
+            if let bodies = ProcessInfo.processInfo.environment["SNIFIX_SNAPSHOT_COMPOSE_MOCKS"] {
+                for body in bodies.split(separator: "|") {
+                    var r = EditableMessage()
+                    r.headers = [HTTPHeader("Content-Type", "application/json")]
+                    r.body = String(body)
+                    state.response = r
+                    state.mockRuleID = nil
+                    applyMock()
+                }
+            }
             guard let n = Int(ProcessInfo.processInfo.environment["SNIFIX_SNAPSHOT_COMPOSE_SEND"] ?? "") else { return }
             for _ in 0..<n {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -464,31 +475,64 @@ struct ComposeView: View {
         if mocking { applyMock(quietly: true) }
     }
 
+    /// Saves the response as a Map Local rule for this request.
+    /// - Live edits in this window (`quietly`) go into the mock this window made.
+    /// - The same response saved before for this request is reused, not saved again.
+    /// - A changed response becomes a new numbered version ("GET host/path (2)"); earlier versions
+    ///   stay in Rules switched off, so the newest one answers.
     private func applyMock(quietly: Bool = false) {
         guard let edited = state.response else { return }
         let base = state.template ?? RequestData(method: "GET", scheme: "https", host: "", port: 443, path: "/", headers: [], body: Data())
         let request = state.request.apply(to: base)
         guard !request.host.isEmpty else { return }
         let pattern = request.scheme + "://" + request.authority + request.pathOnly
-        var rule = state.mockRuleID.flatMap { id in model.rules.rules.first { $0.id == id } }
-            ?? Rule(name: "\(request.method) \(request.host)\(request.pathOnly)", kind: .mapLocal,
-                    matcher: RuleMatcher(pattern: pattern, includeSubpaths: false, methods: [request.method]))
-        rule.enabled = true
-        rule.mapLocal.source = .inline
-        rule.mapLocal.statusCode = edited.statusCode
-        rule.mapLocal.headers = edited.headers.filter {
+        var action = MapLocalAction()
+        action.source = .inline
+        action.statusCode = edited.statusCode
+        action.headers = edited.headers.filter {
             !["content-length", "content-encoding", "transfer-encoding", "connection", "date"].contains($0.name.lowercased())
         }
-        rule.mapLocal.body = edited.body
-        if let i = model.rules.rules.firstIndex(where: { $0.id == rule.id }) {
-            model.rules.rules[i] = rule
-        } else {
-            model.rules.rules.append(rule)
+        action.body = edited.body
+
+        var rules = model.rules
+        let sameRequest = { (r: Rule) in r.kind == .mapLocal && r.matcher.pattern == pattern && r.matcher.methods == [request.method] }
+        let sameResponse = { (r: Rule) in
+            r.mapLocal.source == .inline && r.mapLocal.statusCode == action.statusCode
+                && r.mapLocal.headers == action.headers
+                && r.mapLocal.body.trimmingCharacters(in: .whitespacesAndNewlines) == action.body.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        let title = "\(request.method) \(request.host)\(request.pathOnly)"
+        var rule: Rule
+        var note: String
+        if quietly, let id = state.mockRuleID, let current = rules.rules.first(where: { $0.id == id }) {
+            rule = current
+            note = ""
+        } else if let saved = rules.rules.first(where: { sameRequest($0) && sameResponse($0) }) {
+            rule = saved
+            note = "This response is already saved · Map Local “\(saved.name)” is on"
+        } else {
+            let versions = rules.rules.filter(sameRequest)
+            let numbers = versions.map { r -> Int in
+                guard r.name.hasPrefix(title + " ("), r.name.hasSuffix(")") else { return 1 }
+                return Int(r.name.dropFirst(title.count + 2).dropLast()) ?? 1
+            }
+            let name = versions.isEmpty ? title : "\(title) (\((numbers.max() ?? 1) + 1))"
+            rule = Rule(name: name, kind: .mapLocal, matcher: RuleMatcher(pattern: pattern, includeSubpaths: false, methods: [request.method]))
+            note = versions.isEmpty ? "The app now receives this response · Map Local “\(name)”"
+                                    : "Changed response saved as “\(name)” · earlier versions are off"
+        }
+        rule.enabled = true
+        rule.mapLocal = action
+        if let i = rules.rules.firstIndex(where: { $0.id == rule.id }) { rules.rules[i] = rule } else { rules.rules.append(rule) }
+        // One version answers: the others for this request are kept but switched off
+        for i in rules.rules.indices where sameRequest(rules.rules[i]) && rules.rules[i].id != rule.id {
+            rules.rules[i].enabled = false
+        }
+        model.rules = rules
         state.mockRuleID = rule.id
         // Written to disk right away, so the mock is kept even if Snifix closes a moment later
         model.flushRulesSave()
-        if !quietly { model.showToast("The app now receives this response · Map Local “\(rule.name)”", symbol: "doc.badge.arrow.up.fill") }
+        if !quietly { model.showToast(note, symbol: "doc.badge.arrow.up.fill") }
     }
 
     private func setMock(enabled: Bool) {
