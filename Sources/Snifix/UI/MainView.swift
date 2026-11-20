@@ -531,9 +531,8 @@ struct SidebarView: View {
         } message: {
             if let d = renaming { Text(d.detail.isEmpty ? "This Mac" : "Address \(d.detail)") }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.deviceTree.map(\.key))
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.sidebarSort)
-        .animation(.easeInOut(duration: 0.25), value: expandedRaw)
+        // No SwiftUI animations on the list itself: the outline view animates opening and closing on its own,
+        // and an extra animation that overlaps the live count and order updates leaves old rows drawn over new ones
     }
 
     private func deviceRow(_ d: SidebarDevice) -> some View {
@@ -673,20 +672,16 @@ struct SidebarView: View {
 
     /// First click selects and opens the row, a click on the already selected row closes it.
     private func activate(_ item: SidebarItem, expanding key: String, also extra: String? = nil) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-            if model.sidebar == item {
-                setExpanded(key, !expandedSet.contains(key))
-            } else {
-                model.sidebar = item
-                setExpanded(key, true)
-                if let extra, !expandedSet.contains(extra) { setExpanded(extra, true) }
-            }
+        if model.sidebar == item {
+            setExpanded(key, !expandedSet.contains(key))
+        } else {
+            model.sidebar = item
+            setExpanded(key, true)
+            if let extra, !expandedSet.contains(extra) { setExpanded(extra, true) }
         }
     }
 
-    private func toggle(_ key: String) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { setExpanded(key, !expandedSet.contains(key)) }
-    }
+    private func toggle(_ key: String) { setExpanded(key, !expandedSet.contains(key)) }
 
     private func expandAll(_ on: Bool) {
         if !on { expandedRaw = ""; return }
