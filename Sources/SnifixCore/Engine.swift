@@ -299,9 +299,12 @@ public final class ProxyEngine: @unchecked Sendable {
 
     func process(_ original: RequestData, recorder: FlowRecorder?,
                  fetch: @escaping (RequestData) async throws -> ResponseData) async -> Outcome {
-        let doc = rules
+        var doc = rules
         var request = original
         let flowID = recorder?.id ?? 0
+        /// Set when Snifix made or changed the response: then the app must not cache it, or a changed mock
+        /// would reach it only when the server's max-age runs out.
+        var madeHere = false
 
         if let rule = doc.activeRules(.block).first(where: { $0.matcher.matches(request) }) {
             recorder?.addRule(rule.name)
@@ -320,6 +323,7 @@ public final class ProxyEngine: @unchecked Sendable {
         if let rule = doc.activeRules(.mapLocal).first(where: { $0.matcher.matches(request) }) {
             recorder?.addRule(rule.name)
             response = MapLocal.response(for: rule, request: request)
+            madeHere = true
         } else {
             if let rule = doc.activeRules(.breakpoint).first(where: { $0.breakOnRequest && $0.matcher.matches(request) }),
                let handler = breakpointHandler {
@@ -332,6 +336,13 @@ public final class ProxyEngine: @unchecked Sendable {
                 }
                 request = edited
                 recorder?.update { $0.state = .active; $0.request = edited }
+                // Rules changed while the request waited (a new mock, a new rewrite) count for it too
+                doc = rules
+                if let mock = doc.activeRules(.mapLocal).first(where: { $0.matcher.matches(request) }) {
+                    recorder?.addRule(mock.name)
+                    return await finish(MapLocal.response(for: mock, request: request), request: request, doc: doc,
+                                  recorder: recorder, flowID: flowID, madeHere: true)
+                }
             }
             for rule in doc.activeRules(.script) where rule.matcher.matches(request) {
                 recorder?.addRule(rule.name)
@@ -356,16 +367,26 @@ public final class ProxyEngine: @unchecked Sendable {
                 return .respond(ProxyErrors.page(message, request: request), close: true)
             }
         }
+        return await finish(response, request: request, doc: doc, recorder: recorder, flowID: flowID, madeHere: madeHere)
+    }
+
+    /// Response rules, the response breakpoint and network conditions, then the answer to the client.
+    private func finish(_ received: ResponseData, request: RequestData, doc: RulesDocument, recorder: FlowRecorder?,
+                        flowID: Int, madeHere: Bool) async -> Outcome {
+        var response = received
+        var changed = madeHere
         recorder?.update { $0.responseStartedAt = Date() }
 
         for rule in doc.activeRules(.rewrite) where rule.matcher.matches(request) {
-            if Rewriter.apply(rule.rewrite, to: &response) { recorder?.addRule(rule.name) }
+            if Rewriter.apply(rule.rewrite, to: &response) { recorder?.addRule(rule.name); changed = true }
         }
         for rule in doc.activeRules(.script) where rule.matcher.matches(request) {
             recorder?.addRule(rule.name)
+            let before = response
             response = await scripts.runResponse(rule: rule, request: request, response: response)
+            if response.statusCode != before.statusCode || response.headers != before.headers || response.body != before.body { changed = true }
         }
-        if let rule = doc.activeRules(.breakpoint).first(where: { $0.breakOnResponse && $0.matcher.matches(request) }),
+        if let rule = rules.activeRules(.breakpoint).first(where: { $0.breakOnResponse && $0.matcher.matches(request) }),
            let handler = breakpointHandler {
             recorder?.addRule(rule.name)
             recorder?.update { $0.state = .paused; $0.response = response }
@@ -374,6 +395,7 @@ public final class ProxyEngine: @unchecked Sendable {
                 recorder?.fail("Aborted at a breakpoint")
                 return .drop
             }
+            if edited.statusCode != response.statusCode || edited.headers != response.headers || edited.body != response.body { changed = true }
             response = edited
         }
         if let rule = doc.activeRules(.throttle).first(where: { $0.matcher.matches(request) }) {
@@ -382,8 +404,18 @@ public final class ProxyEngine: @unchecked Sendable {
             if rule.throttle.downloadKbps > 0 { ms += Double(response.body.count * 8) / Double(rule.throttle.downloadKbps) }
             try? await Task.sleep(nanoseconds: UInt64(ms * 1_000_000))
         }
+        if changed { Self.uncached(&response) }
         recorder?.complete(response)
         return .respond(response, close: false)
+    }
+
+    /// A response Snifix made or changed is never cached by the app: the next request gets the current mock
+    /// or edit at once, not when the original server's max-age or ETag would let it ask again.
+    static func uncached(_ response: inout ResponseData) {
+        for name in ["Cache-Control", "Expires", "ETag", "Last-Modified", "Age", "Pragma"] { response.headers.remove(name) }
+        response.headers.append(HTTPHeader("Cache-Control", "no-store, no-cache, must-revalidate"))
+        response.headers.append(HTTPHeader("Pragma", "no-cache"))
+        response.headers.append(HTTPHeader("Expires", "0"))
     }
 }
 

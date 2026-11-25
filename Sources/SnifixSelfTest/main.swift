@@ -254,6 +254,78 @@ Thread.sleep(forTimeInterval: 0.3)
 check("Script console.log reaches Snifix", logs.lock.withLock { logs.all }.contains("[Log] seen GET"), "\(logs.lock.withLock { logs.all })")
 engine.rules.rules.removeAll { $0.name == "Log" }
 
+// Map Local: an edited mock answers the very next request, and the app is told not to cache it
+var fresh = Rule(name: "Кэш", kind: .mapLocal, matcher: RuleMatcher(pattern: "https://example.com/fresh", includeSubpaths: false))
+fresh.mapLocal.headers = [HTTPHeader("Content-Type", "application/json"), HTTPHeader("Cache-Control", "max-age=31536000"),
+                          HTTPHeader("ETag", "\"v1\""), HTTPHeader("Last-Modified", "Mon, 01 Jan 2024 00:00:00 GMT")]
+fresh.mapLocal.body = #"{"v":1}"#
+engine.rules.rules.insert(fresh, at: 0)
+(out, _) = curl(["https://example.com/fresh"])
+let freshHead = out.lowercased()
+check("Map Local: the app is told not to cache the mock",
+      freshHead.contains("no-store") && !freshHead.contains("max-age=31536000") && !freshHead.contains("etag") && !freshHead.contains("last-modified"), out)
+if let i = engine.rules.rules.firstIndex(where: { $0.name == "Кэш" }) { engine.rules.rules[i].mapLocal.body = #"{"v":2}"# }
+(out, _) = curl(["https://example.com/fresh"])
+check("Map Local: an edited mock answers the next request", out.contains(#"{"v":2}"#), out)
+engine.rules.rules.removeAll { $0.name == "Кэш" }
+
+// Breakpoints: what is changed at the pause is exactly what goes on
+var pause = Rule(name: "Пауза", kind: .breakpoint, matcher: RuleMatcher(pattern: "https://httpbin.org/anything/bp"))
+pause.breakOnRequest = true
+pause.breakOnResponse = true
+engine.rules.rules.append(pause)
+engine.breakpointHandler = { event in
+    switch event.phase {
+    case .request(var r):
+        // Longer than the original: the server must get all of it
+        r.body = Data(#"{"edited":"a much longer body than the original one"}"#.utf8)
+        r.headers.append(HTTPHeader("X-Edited", "yes"))
+        return .proceedRequest(r)
+    case .response(_, var r):
+        r.body = Data((String(decoding: r.body, as: UTF8.self) + "\n<edited response>").utf8)
+        return .proceedResponse(r)
+    }
+}
+(out, code) = curl(["-X", "POST", "-H", "Content-Type: application/json", "-d", #"{"x":1}"#, "https://httpbin.org/anything/bp"])
+check("Breakpoint: the edited request body reaches the server", code == 0 && out.contains("a much longer body") && out.contains("X-Edited"), out)
+check("Breakpoint: the edited response reaches the app, not cached", out.contains("<edited response>") && out.lowercased().contains("no-store"), out)
+
+// A mock added while the request waits at the breakpoint answers that request
+engine.breakpointHandler = { event in
+    switch event.phase {
+    case .request(let r):
+        var late = Rule(name: "Поздний мок", kind: .mapLocal, matcher: RuleMatcher(pattern: "https://httpbin.org/anything/bp"))
+        late.mapLocal.body = #"{"late":true}"#
+        engine.rules.rules.insert(late, at: 0)
+        return .proceedRequest(r)
+    case .response(_, let r):
+        return .proceedResponse(r)
+    }
+}
+(out, _) = curl(["https://httpbin.org/anything/bp"])
+check("Breakpoint: a mock saved during the pause answers the paused request", out.contains(#"{"late":true}"#), out)
+engine.rules.rules.removeAll { $0.name == "Поздний мок" }
+
+engine.breakpointHandler = { _ in .abort }
+(out, code) = curl(["https://httpbin.org/anything/bp"])
+check("Breakpoint: Abort stops the request", !out.contains("httpbin"), "\(code) \(out.prefix(200))")
+engine.breakpointHandler = nil
+engine.rules.rules.removeAll { $0.name == "Пауза" }
+
+// Scripting: onRequest changes what the server gets, onResponse what the app gets
+var both = Rule(name: "Скрипт запроса", kind: .script, matcher: RuleMatcher(pattern: "https://httpbin.org/anything/script"))
+both.script = """
+function onRequest(c, u, r) { r.headers["X-From-Script"] = "1"; r.body = { changed: true }; return r; }
+function onResponse(c, u, q, r) { r.body.fromScript = "yes"; return r; }
+"""
+engine.rules.rules.append(both)
+(out, _) = curl(["-X", "POST", "-H", "Content-Type: application/json", "-d", #"{"changed":false}"#, "https://httpbin.org/anything/script"])
+check("Script onRequest: the server gets the changed body and header",
+      out.contains(#"\"changed\":true"#) || out.contains(#""changed": true"#), out)
+check("Script onRequest: header added", out.contains("X-From-Script"), out)
+check("Script onResponse: the app gets the changed body, not cached", out.contains("fromScript") && out.lowercased().contains("no-store"), out)
+engine.rules.rules.removeAll { $0.name == "Скрипт запроса" }
+
 // Parallel uploads share one body budget: past it a request is answered with 503
 ProxyLimitsForTest.setBufferLimit(1024 * 1024)
 let upload = dir.appendingPathComponent("upload.bin")
