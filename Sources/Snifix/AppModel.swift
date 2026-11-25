@@ -470,6 +470,11 @@ final class AppModel {
         guard !updates.isEmpty else { return }
         var newCount = 0
         for f in updates {
+            if case .failed(let message) = f.state, message == Delivery.appStoppedWaiting,
+               flows[f.id].map({ if case .failed = $0.state { return false } else { return true } }) ?? true {
+                showToast("The app stopped waiting and did not get the response — see the request in the list",
+                          symbol: "exclamationmark.triangle.fill")
+            }
             store(f)
             let row = FlowRow(f)
             if let i = rowIndex[f.id] {

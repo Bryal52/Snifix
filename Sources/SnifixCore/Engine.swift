@@ -62,6 +62,13 @@ public struct BreakpointEvent: Sendable, Identifiable {
     public let flowID: Int
     public let ruleName: String
     public let phase: BreakpointPhase
+    /// When the request stopped; apps usually give up waiting after 15–60 s.
+    public let pausedAt = Date()
+}
+
+public enum Delivery {
+    /// The app closed the connection before Snifix answered (usually its timeout during a breakpoint pause).
+    public static let appStoppedWaiting = "The app stopped waiting before Snifix answered (it timed out), so it did not get this response. Edit faster at a breakpoint, or use Map Local to change a response without a pause."
 }
 
 public enum BreakpointDecision: Sendable {

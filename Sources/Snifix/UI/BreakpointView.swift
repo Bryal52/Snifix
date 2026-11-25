@@ -139,6 +139,7 @@ struct BreakpointsView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
             HStack {
                 Button("Abort", role: .destructive) { resolve(b, .abort) }
+                PauseTimer(since: b.event.pausedAt)
                 Spacer()
                 Button("Continue Unchanged") { resolve(b, original(b)) }
                 Button("Execute") { resolve(b, edited(b, d.wrappedValue)) }
@@ -169,6 +170,24 @@ struct BreakpointsView: View {
         drafts.removeValue(forKey: b.id)
         withAnimation { model.breakpoints.removeAll { $0.id == b.id } }
         selected = model.breakpoints.first?.id
+    }
+}
+
+/// How long the request has been paused. Apps stop waiting after 15–60 s and then never get the edit.
+struct PauseTimer: View {
+    let since: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let s = max(0, Int(context.date.timeIntervalSince(since)))
+            HStack(spacing: 5) {
+                Image(systemName: s >= 15 ? "exclamationmark.triangle.fill" : "timer")
+                Text(s >= 15 ? "Paused \(s) s — the app may stop waiting soon" : "Paused \(s) s").monospacedDigit()
+            }
+            .font(.system(size: 11, weight: s >= 15 ? .semibold : .regular))
+            .foregroundStyle(s >= 30 ? .red : s >= 15 ? Theme.amber : .secondary)
+            .help("Apps usually wait 15–60 s for an answer. After that they stop waiting and never get the edited data. To change a response without a pause, use Map Local.")
+        }
     }
 }
 

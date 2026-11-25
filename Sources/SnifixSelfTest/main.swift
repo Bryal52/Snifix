@@ -306,6 +306,25 @@ engine.breakpointHandler = { event in
 check("Breakpoint: a mock saved during the pause answers the paused request", out.contains(#"{"late":true}"#), out)
 engine.rules.rules.removeAll { $0.name == "Поздний мок" }
 
+// An app that stops waiting during the pause is reported, not shown as delivered
+engine.breakpointHandler = { event in
+    try? await Task.sleep(nanoseconds: 4_000_000_000)
+    switch event.phase {
+    case .request(let r): return .proceedRequest(r)
+    case .response(_, let r): return .proceedResponse(r)
+    }
+}
+let impatient = Process()
+impatient.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+impatient.arguments = ["-s", "--max-time", "2", "--proxy", "http://127.0.0.1:19090", "--cacert", caFile, "https://httpbin.org/anything/bp?impatient"]
+impatient.standardOutput = FileHandle.nullDevice
+try impatient.run()
+impatient.waitUntilExit()
+Thread.sleep(forTimeInterval: 8)
+let gaveUp = sink.lock.withLock { sink.flows.values.first { $0.request.url.contains("impatient") } }
+check("Breakpoint: an app that stopped waiting is reported", gaveUp.map { f in
+    if case .failed(let m) = f.state { return m == Delivery.appStoppedWaiting }; return false } ?? false, "\(gaveUp?.state as Any)")
+
 engine.breakpointHandler = { _ in .abort }
 (out, code) = curl(["https://httpbin.org/anything/bp"])
 check("Breakpoint: Abort stops the request", !out.contains("httpbin"), "\(code) \(out.prefix(200))")

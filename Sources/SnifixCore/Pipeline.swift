@@ -278,10 +278,16 @@ final class ExchangeHandler: ChannelInboundHandler, RemovableChannelHandler {
             }
         }
         return outcome.flatMap { [weak self] result in
-            guard let self, let ctx = self.context else { return eventLoop.makeSucceededVoidFuture() }
+            // The app already gave up (closed the connection): say so instead of showing the flow as delivered
+            guard let self, let ctx = self.context, ctx.channel.isActive else {
+                if case .respond = result { recorder?.fail(Delivery.appStoppedWaiting) }
+                return eventLoop.makeSucceededVoidFuture()
+            }
             switch result {
             case .respond(let response, let close):
-                return self.write(response, head: head, close: close, context: ctx)
+                let done = self.write(response, head: head, close: close, context: ctx)
+                done.whenFailure { _ in recorder?.fail(Delivery.appStoppedWaiting) }
+                return done
             case .drop:
                 ctx.close(promise: nil)
                 return eventLoop.makeSucceededVoidFuture()
