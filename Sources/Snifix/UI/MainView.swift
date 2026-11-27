@@ -244,65 +244,61 @@ struct DevicesPopover: View {
         let allowed: Bool
     }
 
-    /// Phones that sent requests, then allowed ones that have not yet; the Mac itself is not listed.
-    private var entries: [Entry] {
+    /// Only devices connected right now (requests in the last 2 minutes); no history, the Mac itself is not listed.
+    private func entries(at now: Date) -> [Entry] {
         let allowed = Set(model.settings.approvedClients)
-        var out = model.deviceTree.filter { $0.key != "Mac" }.map {
-            Entry(id: $0.key, name: $0.name, address: $0.key == "USB" ? "USB cable" : $0.key, icon: $0.icon, symbol: $0.symbol,
-                  count: $0.count, last: $0.last, allowed: allowed.contains($0.key))
-        }
-        for address in model.settings.approvedClients where !out.contains(where: { $0.id == address }) {
-            let profile = model.deviceProfiles[address]
-            out.append(Entry(id: address, name: profile?.name ?? "Device", address: address, icon: profile?.icon ?? .auto,
-                             symbol: "network", count: 0, last: nil, allowed: true))
-        }
-        return out
+        return model.deviceTree
+            .filter { $0.key != "Mac" && now.timeIntervalSince($0.last) < 120 }
+            .map {
+                Entry(id: $0.key, name: $0.name, address: $0.key == "USB" ? "USB cable" : $0.key, icon: $0.icon, symbol: $0.symbol,
+                      count: $0.count, last: $0.last, allowed: allowed.contains($0.key))
+            }
     }
 
     var body: some View {
-        let list = entries
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Devices").font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
-            if list.isEmpty {
-                Text("No devices yet. Press + to connect an iPhone or Android.")
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 14).padding(.bottom, 12)
-            } else {
-                ScrollView {
-                    VStack(spacing: 2) {
-                        ForEach(list) { e in row(e) }
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            let list = entries(at: context.date)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Connected Devices").font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+                if list.isEmpty {
+                    Text("No devices connected right now. Press + to connect an iPhone or Android.")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 14).padding(.bottom, 12)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(list) { e in row(e) }
+                        }
+                        .padding(.horizontal, 6)
                     }
-                    .padding(.horizontal, 6)
+                    .frame(maxHeight: 320)
                 }
-                .frame(maxHeight: 320)
+                Divider()
+                Button(action: add) {
+                    Label("Add Device", systemImage: "plus")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.gold)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .help("Set up another iPhone or Android")
             }
-            Divider()
-            Button(action: add) {
-                Label("Add Device", systemImage: "plus")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.gold)
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .help("Set up another iPhone or Android")
+            .frame(width: 320)
         }
-        .frame(width: 320)
     }
 
     private func row(_ e: Entry) -> some View {
-        let active = e.last.map { Date().timeIntervalSince($0) < 120 } ?? false
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             DeviceIconView(icon: e.icon, autoSymbol: e.symbol, size: 16).frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                 Text(detail(e)).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Circle().fill(active ? Color.green : Color.secondary.opacity(0.35)).frame(width: 7, height: 7)
-                .help(active ? "Sending requests now" : "Not active right now")
+            Circle().fill(Color.green).frame(width: 7, height: 7).help("Connected")
             if e.allowed {
                 Button { model.removeApprovedDevice(e.id) } label: {
                     Image(systemName: "minus.circle").foregroundStyle(.secondary)
@@ -318,9 +314,6 @@ struct DevicesPopover: View {
     private func detail(_ e: Entry) -> String {
         var parts = [e.address]
         if e.count > 0 { parts.append(e.count == 1 ? "1 request" : "\(e.count) requests") }
-        if let last = e.last, Date().timeIntervalSince(last) >= 120 {
-            parts.append(last.formatted(.relative(presentation: .named)))
-        }
         return parts.joined(separator: " · ")
     }
 }
