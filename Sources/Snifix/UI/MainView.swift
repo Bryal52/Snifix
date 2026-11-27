@@ -178,15 +178,7 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            Button {
-                model.recording.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Circle().fill(model.recording ? Color.red : Color.secondary.opacity(0.5)).frame(width: 9, height: 9)
-                    Text(model.recording ? "Recording" : "Paused").font(.system(size: 12, weight: .medium))
-                }
-            }
-            .help(model.recording ? "Stop recording (⌘R)" : "Start recording (⌘R)")
+            RecordButton()
             Button { withAnimation { model.clear() } } label: { Image(systemName: "trash") }
                 .help("Clear (⌘K)")
         }
@@ -229,6 +221,33 @@ struct MainToolbar: ToolbarContent {
 }
 
 /// Gold glowing capsule while the Mac's traffic goes through Snifix; switching runs in the background.
+/// Same capsule as the buttons on the right, no animation: a red dot while recording, grey when paused.
+struct RecordButton: View {
+    @Environment(AppModel.self) private var model
+    @UIState private var hover = false
+
+    var body: some View {
+        let on = model.recording
+        Button { model.recording.toggle() } label: {
+            HStack(spacing: 5) {
+                Circle().fill(on ? Color.red : Color.secondary.opacity(0.6))
+                    .frame(width: 8, height: 8)
+                    .frame(width: 18, height: 16)
+                Text(on ? "Recording" : "Paused").font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(on ? Color.primary : Color.secondary)
+            .padding(.leading, 6)
+            .padding(.trailing, 10)
+            .padding(.vertical, 4)
+            .background { Capsule().fill(Color.primary.opacity(hover ? 0.1 : 0.05)) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(on ? "Stop recording (⌘R)" : "Start recording (⌘R)")
+    }
+}
+
 struct MacProxyButton: View {
     @Environment(AppModel.self) private var model
     @UIState private var hover = false

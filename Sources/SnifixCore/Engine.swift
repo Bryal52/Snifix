@@ -295,8 +295,16 @@ public final class ProxyEngine: @unchecked Sendable {
         return c
     }
 
+    /// Whether Snifix looks into this client's traffic. With Mac capture off, apps on this Mac that use the
+    /// proxy on their own (environment variables, their own settings) pass through untouched and unrecorded;
+    /// phones on Wi-Fi or USB, and Snifix's own Edit & Send, are always captured.
+    func captures(_ client: ClientInfo) -> Bool {
+        if !client.isLocal || client.address == "USB" || client.appName == "Snifix" { return true }
+        return settings.macCapture
+    }
+
     func makeRecorder(request: RequestData, client: ClientInfo, isSSL: Bool) -> FlowRecorder? {
-        guard shouldRecord(host: request.host) else { return nil }
+        guard shouldRecord(host: request.host), captures(client) else { return nil }
         let id = nextID.withLockedValue { v -> Int in defer { v += 1 }; return v }
         var c = client
         if c.appName == nil { c.appName = ClientResolver.appName(fromUserAgent: request.headers["User-Agent"]) }

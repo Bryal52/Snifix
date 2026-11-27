@@ -392,7 +392,7 @@ final class TunnelSniffer: ChannelInboundHandler, RemovableChannelHandler {
         decided = true
         let channel = context.channel
         let isTLS = first == 0x16
-        if isTLS && engine.shouldDecrypt(host: host, client: client.address) {
+        if isTLS && engine.captures(client) && engine.shouldDecrypt(host: host, client: client.address) {
             do {
                 let ssl = NIOSSLServerHandler(context: try engine.ca.serverContext(for: host, http2: engine.settings.http2))
                 let observer = HandshakeObserver(engine: engine, host: host, port: port, client: client)

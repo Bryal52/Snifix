@@ -30,6 +30,8 @@ let caFile = dir.appendingPathComponent("snifix-ca.pem").path
 let sink = PrintSink()
 var settings = ProxySettings()
 settings.port = 19090
+// The self-test's requests come from this Mac
+settings.macCapture = true
 var rules = RulesDocument()
 var local = Rule(name: "Мок профиля", kind: .mapLocal, matcher: RuleMatcher(pattern: "https://example.com/mock/*"))
 local.mapLocal.body = #"{"name":"Snifix","ok":true}"#
@@ -354,6 +356,16 @@ check("Body budget of all connections refuses with 503", out.contains("503") && 
 ProxyLimitsForTest.setBufferLimit(1024 * 1024 * 1024)
 (out, code) = curl(["--data-binary", "@\(upload.path)", "https://example.com/mock/profile"])
 check("Same upload passes under the normal budget", out.contains(#""name":"Snifix""#), String(out.prefix(300)))
+
+// Mac capture off: apps on this Mac that use the proxy pass through untouched and unrecorded
+engine.settings.macCapture = false
+let beforeQuiet = sink.lock.withLock { sink.flows.count }
+(out, code) = curl(["https://example.com/"])
+Thread.sleep(forTimeInterval: 0.5)
+let afterQuiet = sink.lock.withLock { sink.flows.count }
+check("Mac capture off: a Mac app still gets through", code == 0 && out.contains("Example Domain"), String(out.prefix(200)))
+check("Mac capture off: its traffic is not recorded", afterQuiet == beforeQuiet, "\(beforeQuiet) → \(afterQuiet)")
+engine.settings.macCapture = true
 
 // Encryption
 let sealedSession = try PasswordSeal.seal(Data("tokens".utf8), password: "qwerty")
