@@ -294,7 +294,11 @@ final class AppModel {
     }
 
     var settings: ProxySettings {
-        didSet { engine.settings = settings; save(settings, "settings.json"); updatePAC(); enforceBodyLimit() }
+        didSet {
+            engine.settings = settings; save(settings, "settings.json"); updatePAC(); enforceBodyLimit()
+            // Mac capture turned off in Settings: the Mac's network settings go back at once
+            if !settings.macCapture && systemProxyEnabled { setSystemProxy(false) }
+        }
     }
     private let pacFlag = Flag()
     var rules: RulesDocument { didSet { engine.rules = rules; scheduleRulesSave() } }
@@ -350,7 +354,8 @@ final class AppModel {
                     // The line is full: the device is asked about again on a later request
                     self.engine.forgetClient(address)
                 }
-                NSApp.requestUserAttention(.informationalRequest)
+                // The Dock icon keeps bouncing until Snifix is opened and the window is answered
+                NSApp.requestUserAttention(.criticalRequest)
             }
         }
         engine.onUntrustedClient = { [weak self] address, hint in
@@ -406,7 +411,7 @@ final class AppModel {
             proxyError = "Port \(settings.port) is in use. Quit the other proxy (e.g. Proxyman) or change the port in Settings."
         }
         // Without a trusted certificate every HTTPS site on the Mac would break, so wait for it
-        if proxyError == nil && settings.enableSystemProxyOnLaunch && caTrustedOnMac { setSystemProxy(true) }
+        if proxyError == nil && settings.macCapture && settings.enableSystemProxyOnLaunch && caTrustedOnMac { setSystemProxy(true) }
         Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.drain() }
         }
@@ -842,7 +847,9 @@ final class AppModel {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.caTrustedOnMac = CertificateTrust.isTrusted(der)
-                if self.caTrustedOnMac && !self.systemProxyEnabled && self.settings.enableSystemProxyOnLaunch { self.setSystemProxy(true) }
+                if self.caTrustedOnMac && !self.systemProxyEnabled && self.settings.macCapture && self.settings.enableSystemProxyOnLaunch {
+                    self.setSystemProxy(true)
+                }
                 self.showToast(error ?? "Certificate installed and trusted",
                                 symbol: error == nil ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
             }
@@ -881,6 +888,17 @@ final class AppModel {
     }
 
     /// Refuses every device still waiting in line (the five banners stay to be answered one by one).
+    /// Refuses every device that asked except `address` (the one on screen).
+    func denyOtherDevices(than address: String) {
+        let others = accessRequests.keys.filter { $0 != address } + waitingAccess.map(\.address)
+        for a in others { engine.denyClient(a) }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+            for a in others { accessRequests.removeValue(forKey: a) }
+            waitingAccess.removeAll()
+        }
+        showToast("\(others.count) other devices are not allowed until Snifix restarts", symbol: "hand.raised.fill")
+    }
+
     func denyWaitingDevices() {
         let count = waitingAccess.count
         for d in waitingAccess { engine.denyClient(d.address) }

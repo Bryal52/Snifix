@@ -28,6 +28,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["SNIFIX_SNAPSHOT"] else { return }
         let delay = Double(env["SNIFIX_SNAPSHOT_DELAY"] ?? "6") ?? 6
+        // SNIFIX_SNAPSHOT_ACCESS="192.168.1.77=iPhone,192.168.1.78=Android": devices asking for access, as the proxy reports them
+        if let access = env["SNIFIX_SNAPSHOT_ACCESS"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated {
+                    for pair in access.split(separator: ",") {
+                        let parts = pair.split(separator: "=").map(String.init)
+                        AppModel.shared.engine.onAccessRequest?(parts[0], parts.count > 1 ? parts[1] : nil)
+                    }
+                }
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             MainActor.assumeIsolated {
                 let model = AppModel.shared
@@ -176,11 +187,13 @@ struct SnifixCommands: Commands {
             Button("Clear") { model.clear() }
                 .keyboardShortcut("k")
             Divider()
-            Button(model.systemProxyEnabled ? "Stop Capturing Mac Traffic" : "Capture Mac Traffic") {
-                model.setSystemProxy(!model.systemProxyEnabled)
+            if model.settings.macCapture {
+                Button(model.systemProxyEnabled ? "Stop Capturing Mac Traffic" : "Capture Mac Traffic") {
+                    model.setSystemProxy(!model.systemProxyEnabled)
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                Divider()
             }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            Divider()
             Button("Repeat Selected") { model.repeatRequest(model.selectedFlows()) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
             Button("Copy as cURL") {
@@ -204,7 +217,9 @@ struct SnifixCommands: Commands {
             Button("Paused Requests") { openWindow(id: "breakpoints") }
         }
         CommandMenu("Certificate") {
-            Button("Install on This Mac…") { model.trustCertificateOnMac() }
+            if model.settings.macCapture {
+                Button("Install on This Mac…") { model.trustCertificateOnMac() }
+            }
             Button("Remove Certificate and Keys…") { model.removeCertificate() }
             Button("Connect iPhone…") { openWindow(id: "devices") }
             Button("Connect Android…") { openWindow(id: "devices") }

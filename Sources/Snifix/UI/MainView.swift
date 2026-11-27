@@ -17,14 +17,6 @@ struct MainView: View {
                     ErrorBanner(text: error)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                ForEach(model.accessRequests.sorted(by: { $0.key < $1.key }), id: \.key) { address, name in
-                    AccessRequestBanner(address: address, name: name)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                if !model.waitingAccess.isEmpty {
-                    WaitingAccessBanner(count: model.waitingAccess.count)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
                 ForEach(model.untrustedDevices.sorted(by: { $0.key < $1.key }), id: \.key) { address, name in
                     UntrustedBanner(address: address, name: name)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -51,6 +43,12 @@ struct MainView: View {
             }
         }
         .toolbar { MainToolbar() }
+        // A device asking for access gets a window of its own, one device at a time
+        .sheet(item: Binding(get: {
+            model.accessRequests.sorted(by: { $0.key < $1.key }).first.map { AccessPrompt(address: $0.key, name: $0.value) }
+        }, set: { _ in })) { prompt in
+            AccessRequestSheet(prompt: prompt).environment(model)
+        }
         .sheet(isPresented: Binding(get: { model.showDonate }, set: { model.showDonate = $0 })) {
             DonateView().environment(model).tint(Theme.gold)
         }
@@ -80,57 +78,58 @@ struct ErrorBanner: View {
 }
 
 /// Another device on the network wants to use the proxy; nothing goes through until the user allows it.
-struct AccessRequestBanner: View {
+struct AccessPrompt: Identifiable {
     let address: String
     let name: String
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: name == "Android" ? "candybarphone" : name == "Device" ? "network" : "iphone")
-                .font(.system(size: 20))
-                .foregroundStyle(Theme.goldGradient)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(name == "Device" ? "A device" : name) at \(address) wants to use Snifix")
-                    .font(.system(size: 12.5, weight: .semibold))
-                Text("Allow it only if it is your device. Until then its requests are refused.")
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Deny") { model.denyDevice(address) }
-            Button("Allow") { model.allowDevice(address) }
-                .buttonStyle(.borderedProminent).tint(Theme.amber)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Theme.gold.opacity(0.10))
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.gold.opacity(0.35)).frame(height: 1) }
-    }
+    var id: String { address }
 }
 
-/// More devices asked than there are banners; each one moves up when a banner above is answered.
-struct WaitingAccessBanner: View {
-    let count: Int
+/// "Allow this device?" — a window over the main one instead of a thin bar, so it is not missed.
+/// Allow has no Return shortcut: a key pressed by chance must never let an unknown device in.
+struct AccessRequestSheet: View {
+    let prompt: AccessPrompt
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "person.3.sequence.fill")
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.goldGradient)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(count == 1 ? "1 more device is waiting to use Snifix" : "\(count) more devices are waiting to use Snifix")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .contentTransition(.numericText())
-                Text("Each one appears above when you answer a request. Their requests are refused until then.")
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+        let others = model.accessRequests.count - 1 + model.waitingAccess.count
+        VStack(spacing: 16) {
+            ZStack {
+                Circle().fill(Theme.gold.opacity(0.14)).frame(width: 76, height: 76)
+                Image(systemName: prompt.name == "Android" ? "candybarphone" : prompt.name == "Device" ? "network" : "iphone")
+                    .font(.system(size: 34, weight: .medium))
+                    .foregroundStyle(Theme.goldGradient)
             }
-            Spacer()
-            Button("Deny All Waiting") { model.denyWaitingDevices() }
+            .padding(.top, 6)
+            VStack(spacing: 6) {
+                Text("Allow this device?").font(.system(size: 18, weight: .bold))
+                Text("\(prompt.name == "Device" ? "A device" : prompt.name) at \(prompt.address) wants to use Snifix.")
+                    .font(.system(size: 13)).multilineTextAlignment(.center)
+                Text("Allow it only if it is your device. Until you answer, its requests are refused.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            HStack(spacing: 10) {
+                Button { model.denyDevice(prompt.address) } label: { Text("Deny").frame(maxWidth: .infinity) }
+                    .controlSize(.large)
+                Button { model.allowDevice(prompt.address) } label: { Text("Allow").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).tint(Theme.amber)
+                    .controlSize(.large)
+            }
+            if others > 0 {
+                Divider()
+                HStack {
+                    Text(others == 1 ? "1 more device is waiting" : "\(others) more devices are waiting")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                    Spacer()
+                    Button("Deny All Others") { model.denyOtherDevices(than: prompt.address) }
+                        .buttonStyle(.borderless).font(.system(size: 11.5))
+                }
+            }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Theme.gold.opacity(0.06))
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.gold.opacity(0.35)).frame(height: 1) }
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: count)
+        .padding(24)
+        .frame(width: 380)
+        .background(Theme.background)
+        .interactiveDismissDisabled()
     }
 }
 
@@ -192,7 +191,7 @@ struct MainToolbar: ToolbarContent {
                 .help("Clear (⌘K)")
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            MacProxyButton()
+            if model.settings.macCapture { MacProxyButton() }
             Button { ComposeState.shared.newRequest(); openWindow(id: "compose") } label: {
                 Label("Compose", systemImage: "paperplane")
             }
@@ -372,8 +371,10 @@ struct StatusBar: View {
                 Circle().fill(model.proxyError == nil ? Color.green : Color.red).frame(width: 7, height: 7)
                 AddressLabel()
             }
-            Label(model.systemProxyEnabled ? "Mac: capturing" : "Mac: Off", systemImage: "macbook")
-                .foregroundStyle(model.systemProxyEnabled ? Theme.gold : .secondary)
+            if model.settings.macCapture {
+                Label(model.systemProxyEnabled ? "Mac: capturing" : "Mac: Off", systemImage: "macbook")
+                    .foregroundStyle(model.systemProxyEnabled ? Theme.gold : .secondary)
+            }
             if !model.iPhonesOnUSB.isEmpty {
                 Label(model.iPhonesOnUSB[0], systemImage: "iphone").foregroundStyle(Theme.gold)
                     .transition(.scale.combined(with: .opacity))
@@ -382,7 +383,7 @@ struct StatusBar: View {
                 Label(d.model, systemImage: "cable.connector").foregroundStyle(Theme.gold)
                     .transition(.scale.combined(with: .opacity))
             }
-            if !model.caTrustedOnMac {
+            if model.settings.macCapture && !model.caTrustedOnMac {
                 Label("Certificate not installed on this Mac", systemImage: "exclamationmark.shield").foregroundStyle(Theme.amber)
             }
             Spacer()
@@ -404,9 +405,12 @@ struct StatusBar: View {
 // MARK: - Sidebar
 
 extension View {
-    /// Makes the whole row clickable, not only the disclosure arrow.
+    /// Makes the whole row clickable, not only the disclosure arrow. Simultaneous, so the list still
+    /// selects the row: a plain tap gesture lost the click to the list's own selection handling.
     func rowTap(_ action: @escaping () -> Void) -> some View {
-        contentShape(Rectangle()).onTapGesture(perform: action)
+        frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded(action))
     }
 }
 
@@ -562,6 +566,14 @@ struct SidebarView: View {
         } message: {
             if let d = renaming { Text(d.detail.isEmpty ? "This Mac" : "Address \(d.detail)") }
         }
+        #if DEBUG
+        // SNIFIX_SNAPSHOT_SIDEBAR_TAP=key presses that row's label after 3 s, the same call a click makes
+        .task {
+            guard let key = ProcessInfo.processInfo.environment["SNIFIX_SNAPSHOT_SIDEBAR_TAP"] else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            toggle(key)
+        }
+        #endif
         // No SwiftUI animations on the list itself: the outline view animates opening and closing on its own,
         // and an extra animation that overlaps the live count and order updates leaves old rows drawn over new ones
     }
@@ -701,15 +713,12 @@ struct SidebarView: View {
         expandedRaw = set.sorted().joined(separator: "|")
     }
 
-    /// First click selects and opens the row, a click on the already selected row closes it.
+    /// A click on the name works like the arrow: opens or closes the row, and selects it.
     private func activate(_ item: SidebarItem, expanding key: String, also extra: String? = nil) {
-        if model.sidebar == item {
-            setExpanded(key, !expandedSet.contains(key))
-        } else {
-            model.sidebar = item
-            setExpanded(key, true)
-            if let extra, !expandedSet.contains(extra) { setExpanded(extra, true) }
-        }
+        if model.sidebar != item { model.sidebar = item }
+        let open = !expandedSet.contains(key)
+        setExpanded(key, open)
+        if open, let extra, !expandedSet.contains(extra) { setExpanded(extra, true) }
     }
 
     private func toggle(_ key: String) { setExpanded(key, !expandedSet.contains(key)) }
@@ -737,7 +746,9 @@ struct FlowTable: View {
             if model.rows.isEmpty {
                 EmptyState(symbol: "dot.radiowaves.left.and.right",
                            title: model.recording ? "Waiting for requests…" : "Recording paused",
-                           subtitle: "Mac traffic goes through Snifix while capturing is on. To connect an iPhone or Android, open Devices.")
+                           subtitle: model.settings.macCapture
+                               ? "Mac traffic goes through Snifix while capturing is on. To connect an iPhone or Android, open Devices."
+                               : "Connect an iPhone or Android in Devices — their requests appear here.")
             } else {
                 Table(model.visibleRows, selection: $model.selection, sortOrder: $model.sortOrder) {
                     TableColumn("#", value: \.id) { r in

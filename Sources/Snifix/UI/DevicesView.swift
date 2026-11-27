@@ -76,6 +76,7 @@ struct MacCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("This Mac", systemImage: "macbook").font(.system(size: 17, weight: .semibold))
+            if model.settings.macCapture {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Capture Mac Traffic").font(.system(size: 13, weight: .medium))
@@ -108,6 +109,10 @@ struct MacCard: View {
                                                       inFileViewerRootedAtPath: "")
                     }
                 }
+            }
+            } else {
+                Text("Capturing this Mac's own traffic is off — Snifix works with phones. Turn it on in Settings (⌘,) → Proxy.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             HStack {
                 Text("Fingerprint (SHA-256): \(model.ca.fingerprint)")
@@ -352,7 +357,12 @@ struct SettingsView: View {
                     }
                     .disabled(Int(port) == model.settings.port)
                 }
-                Toggle("Capture Mac traffic at launch", isOn: bind(\.enableSystemProxyOnLaunch))
+                Toggle("Capture this Mac's traffic", isOn: bind(\.macCapture))
+                Text("Off: Snifix is for phones only — no Mac button, no system proxy, no Mac certificate prompts.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if model.settings.macCapture {
+                    Toggle("Start capturing the Mac at launch", isOn: bind(\.enableSystemProxyOnLaunch))
+                }
             }
             Section("HTTPS") {
                 Toggle("Decrypt HTTPS", isOn: bind(\.decryptHTTPS))

@@ -11,6 +11,8 @@ public struct ProxySettings: Codable, Sendable, Equatable {
     /// Hosts whose clients reject the Snifix certificate are tunneled afterwards, so the app keeps working.
     public var autoBypassPinned = true
     public var enableSystemProxyOnLaunch = true
+    /// Capturing this Mac's own traffic (system proxy, Mac certificate). Off: Snifix is for phones only.
+    public var macCapture = false
     /// Phones that use the PAC address: over Wi-Fi always by default, or only while an iPhone is on USB.
     public var iPhoneMode: IPhoneMode = .always
     public var androidAutoConnect = true
@@ -41,6 +43,7 @@ public struct ProxySettings: Codable, Sendable, Equatable {
         verifyUpstreamCertificates = try c.decodeIfPresent(Bool.self, forKey: .verifyUpstreamCertificates) ?? d.verifyUpstreamCertificates
         autoBypassPinned = try c.decodeIfPresent(Bool.self, forKey: .autoBypassPinned) ?? d.autoBypassPinned
         enableSystemProxyOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .enableSystemProxyOnLaunch) ?? d.enableSystemProxyOnLaunch
+        macCapture = try c.decodeIfPresent(Bool.self, forKey: .macCapture) ?? d.macCapture
         iPhoneMode = try c.decodeIfPresent(IPhoneMode.self, forKey: .iPhoneMode) ?? d.iPhoneMode
         androidAutoConnect = try c.decodeIfPresent(Bool.self, forKey: .androidAutoConnect) ?? d.androidAutoConnect
         maxFlows = try c.decodeIfPresent(Int.self, forKey: .maxFlows) ?? d.maxFlows
