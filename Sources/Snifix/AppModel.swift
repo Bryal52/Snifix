@@ -990,8 +990,10 @@ final class AppModel {
     }
 
     /// Copied text stays on this Mac: requests carry tokens, they must not travel to other devices with Universal Clipboard.
-    func copy(_ text: String, note: String = "Copied") {
-        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
+    /// Intercepted data stays on this Mac (no Universal Clipboard); `toOtherDevices` is for harmless text
+    /// meant for a phone, such as the proxy address.
+    func copy(_ text: String, note: String = "Copied", toOtherDevices: Bool = false) {
+        NSPasteboard.general.prepareForNewContents(with: toOtherDevices ? [] : .currentHostOnly)
         NSPasteboard.general.setString(text, forType: .string)
         showToast(note, symbol: "doc.on.doc.fill")
     }

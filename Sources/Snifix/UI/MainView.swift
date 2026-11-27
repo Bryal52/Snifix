@@ -331,6 +331,38 @@ struct StatusFilterMenu: View {
     }
 }
 
+/// "192.168.1.5:9090" in the status bar: a click copies the address without the port (it also reaches the
+/// iPhone through Universal Clipboard, for its Wi-Fi proxy settings).
+struct AddressLabel: View {
+    @Environment(AppModel.self) private var model
+    @UIState private var hover = false
+
+    var body: some View {
+        let address = model.localAddress
+        let port = String(model.settings.port)
+        Button {
+            model.copy(address, note: "\(address) copied", toOtherDevices: true)
+        } label: {
+            HStack(spacing: 4) {
+                Text(address).foregroundStyle(hover ? Theme.gold : .secondary)
+                Text(":" + port).foregroundStyle(.tertiary)
+                Image(systemName: "doc.on.doc").font(.system(size: 9)).foregroundStyle(Theme.gold)
+                    .opacity(hover ? 1 : 0)
+            }
+            .monospacedDigit()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+        .help("Click to copy the address without the port")
+        .contextMenu {
+            Button("Copy Address") { model.copy(address, note: "\(address) copied", toOtherDevices: true) }
+            Button("Copy Address and Port") { model.copy("\(address):\(port)", note: "\(address):\(port) copied", toOtherDevices: true) }
+            Button("Copy Port") { model.copy(port, note: "Port \(port) copied", toOtherDevices: true) }
+        }
+    }
+}
+
 struct StatusBar: View {
     @Environment(AppModel.self) private var model
 
@@ -338,8 +370,7 @@ struct StatusBar: View {
         HStack(spacing: 14) {
             HStack(spacing: 5) {
                 Circle().fill(model.proxyError == nil ? Color.green : Color.red).frame(width: 7, height: 7)
-                Text("\(model.localAddress):\(String(model.settings.port))").monospacedDigit()
-                    .textSelection(.enabled)
+                AddressLabel()
             }
             Label(model.systemProxyEnabled ? "Mac: capturing" : "Mac: Off", systemImage: "macbook")
                 .foregroundStyle(model.systemProxyEnabled ? Theme.gold : .secondary)
