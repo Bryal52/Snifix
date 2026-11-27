@@ -408,8 +408,7 @@ extension View {
     /// Makes the whole row clickable, not only the disclosure arrow. Simultaneous, so the list still
     /// selects the row: a plain tap gesture lost the click to the list's own selection handling.
     func rowTap(_ action: @escaping () -> Void) -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded(action))
     }
 }
@@ -504,10 +503,12 @@ struct SidebarView: View {
                 }
             }
             Section {
-                if model.deviceTree.isEmpty {
+                // With Mac capture off Snifix is for phones: its own Edit & Send requests stay in All Requests only
+                let devices = model.settings.macCapture ? model.deviceTree : model.deviceTree.filter { $0.key != "Mac" }
+                if devices.isEmpty {
                     Text("No requests yet").font(.system(size: 11.5)).foregroundStyle(.tertiary)
                 }
-                ForEach(model.deviceTree) { device in
+                ForEach(devices) { device in
                     DisclosureGroup(isExpanded: expanded(device.key)) {
                         DisclosureGroup(isExpanded: expanded(device.key + "/apps")) {
                             ForEach(device.apps) { app in appRow(device, app) }
