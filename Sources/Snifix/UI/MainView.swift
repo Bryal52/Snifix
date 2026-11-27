@@ -43,6 +43,8 @@ struct MainView: View {
             }
         }
         .toolbar { MainToolbar() }
+        // The system line under the toolbar ran past the sidebar divider and left a step at their corner
+        .toolbarBackground(.hidden, for: .windowToolbar)
         // A device asking for access gets a window of its own, one device at a time
         .sheet(item: Binding(get: {
             model.accessRequests.sorted(by: { $0.key < $1.key }).first.map { AccessPrompt(address: $0.key, name: $0.value) }
@@ -52,7 +54,6 @@ struct MainView: View {
         .sheet(isPresented: Binding(get: { model.showDonate }, set: { model.showDonate = $0 })) {
             DonateView().environment(model).tint(Theme.gold)
         }
-        .searchable(text: $model.search, placement: .toolbar, prompt: "Filter: URL, method, status")
         .navigationTitle("Snifix")
         .navigationSubtitle(model.recording ? "Recording · \(model.rows.count)" : "Paused · \(model.rows.count)")
         .onAppear {
@@ -184,11 +185,6 @@ struct MainToolbar: ToolbarContent {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if model.settings.macCapture { MacProxyButton() }
-            Button { ComposeState.shared.newRequest(); openWindow(id: "compose") } label: {
-                Label("Compose", systemImage: "paperplane")
-            }
-            .labelStyle(.titleAndIcon)
-            .help("New request (⌘N). To edit an existing one, double-click it")
             Menu {
                 ForEach(RulesTool.allCases) { tool in
                     Button { open(tool) } label: { Label(tool.title, systemImage: tool.symbol) }
@@ -198,19 +194,7 @@ struct MainToolbar: ToolbarContent {
             } primaryAction: { open(.mapLocal) }
             .labelStyle(.titleAndIcon)
             .help("Map Local, Map Remote, Rewrite, Breakpoints, Scripting…")
-            Button { open(.script) } label: { Label("Scripting", systemImage: "curlybraces.square") }
-                .labelStyle(.titleAndIcon)
-            .help("JavaScript for requests and responses (⌥⌘I)")
-            Button { openWindow(id: "breakpoints") } label: {
-                Label(model.breakpoints.isEmpty ? "Breakpoints" : "Breakpoints \(model.breakpoints.count)",
-                      systemImage: model.breakpoints.isEmpty ? "pause.circle" : "pause.circle.fill")
-                    .symbolEffect(.pulse, isActive: !model.breakpoints.isEmpty)
-            }
-            .labelStyle(.titleAndIcon)
-            .help("Requests paused by breakpoints")
-            Button { openWindow(id: "devices") } label: { Label("Devices", systemImage: "iphone.gen3.radiowaves.left.and.right") }
-                .labelStyle(.titleAndIcon)
-            .help("Certificate and iPhone / Android setup")
+            DevicesToolbarButton()
         }
     }
 
@@ -221,6 +205,126 @@ struct MainToolbar: ToolbarContent {
 }
 
 /// Gold glowing capsule while the Mac's traffic goes through Snifix; switching runs in the background.
+/// Devices: a list of connected phones, with "+" to connect another (the setup window).
+struct DevicesToolbarButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    @UIState private var shown = false
+
+    var body: some View {
+        Button { shown.toggle() } label: { Label("Devices", systemImage: "iphone.gen3.radiowaves.left.and.right") }
+            .labelStyle(.titleAndIcon)
+            .help("Connected devices")
+            .popover(isPresented: $shown, arrowEdge: .bottom) {
+                DevicesPopover { shown = false; openWindow(id: "devices") }
+                    .environment(model)
+            }
+            #if DEBUG
+            .task {
+                guard ProcessInfo.processInfo.environment["SNIFIX_SNAPSHOT_DEVICES"] != nil else { return }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                shown = true
+            }
+            #endif
+    }
+}
+
+struct DevicesPopover: View {
+    @Environment(AppModel.self) private var model
+    let add: () -> Void
+
+    private struct Entry: Identifiable {
+        let id: String
+        let name: String
+        let address: String
+        let icon: DeviceIcon
+        let symbol: String
+        let count: Int
+        let last: Date?
+        let allowed: Bool
+    }
+
+    /// Phones that sent requests, then allowed ones that have not yet; the Mac itself is not listed.
+    private var entries: [Entry] {
+        let allowed = Set(model.settings.approvedClients)
+        var out = model.deviceTree.filter { $0.key != "Mac" }.map {
+            Entry(id: $0.key, name: $0.name, address: $0.key == "USB" ? "USB cable" : $0.key, icon: $0.icon, symbol: $0.symbol,
+                  count: $0.count, last: $0.last, allowed: allowed.contains($0.key))
+        }
+        for address in model.settings.approvedClients where !out.contains(where: { $0.id == address }) {
+            let profile = model.deviceProfiles[address]
+            out.append(Entry(id: address, name: profile?.name ?? "Device", address: address, icon: profile?.icon ?? .auto,
+                             symbol: "network", count: 0, last: nil, allowed: true))
+        }
+        return out
+    }
+
+    var body: some View {
+        let list = entries
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Devices").font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+            if list.isEmpty {
+                Text("No devices yet. Press + to connect an iPhone or Android.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.bottom, 12)
+            } else {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(list) { e in row(e) }
+                    }
+                    .padding(.horizontal, 6)
+                }
+                .frame(maxHeight: 320)
+            }
+            Divider()
+            Button(action: add) {
+                Label("Add Device", systemImage: "plus")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.gold)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .help("Set up another iPhone or Android")
+        }
+        .frame(width: 320)
+    }
+
+    private func row(_ e: Entry) -> some View {
+        let active = e.last.map { Date().timeIntervalSince($0) < 120 } ?? false
+        return HStack(spacing: 10) {
+            DeviceIconView(icon: e.icon, autoSymbol: e.symbol, size: 16).frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Text(detail(e)).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Circle().fill(active ? Color.green : Color.secondary.opacity(0.35)).frame(width: 7, height: 7)
+                .help(active ? "Sending requests now" : "Not active right now")
+            if e.allowed {
+                Button { model.removeApprovedDevice(e.id) } label: {
+                    Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Remove access: the device is asked again on its next request")
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.04)))
+    }
+
+    private func detail(_ e: Entry) -> String {
+        var parts = [e.address]
+        if e.count > 0 { parts.append(e.count == 1 ? "1 request" : "\(e.count) requests") }
+        if let last = e.last, Date().timeIntervalSince(last) >= 120 {
+            parts.append(last.formatted(.relative(presentation: .named)))
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// Same capsule as the buttons on the right, no animation: a red dot while recording, grey when paused.
 struct RecordButton: View {
     @Environment(AppModel.self) private var model
@@ -297,10 +401,45 @@ struct FilterBar: View {
                     .padding(.vertical, 1)
             }
             Spacer(minLength: 6)
+            SearchField(text: $model.search)
             StatusFilterMenu(selection: $model.statusFilter)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
+    }
+}
+
+/// Always-open filter field in the filter bar (the toolbar search field folded into an icon whose
+/// close arrow did not work). ⌘F focuses it, Esc clears it.
+struct SearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium))
+                .foregroundStyle(focused || !text.isEmpty ? Theme.gold : .secondary)
+            TextField("Filter: URL, method, status", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .focused($focused)
+                .onExitCommand { text = ""; focused = false }
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .frame(width: 240)
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(focused ? Theme.gold.opacity(0.6) : Color.clear, lineWidth: 1))
+        .background {
+            Button("") { focused = true }.keyboardShortcut("f").opacity(0).allowsHitTesting(false)
+        }
     }
 }
 
