@@ -130,6 +130,7 @@ struct AccessRequestSheet: View {
         .padding(24)
         .frame(width: 380)
         .background(Theme.background)
+        .focusEffectDisabled()
         .interactiveDismissDisabled()
     }
 }
@@ -540,6 +541,7 @@ struct StatusBar: View {
             Spacer()
             Text("\(model.visibleRows.count) of \(model.rows.count)").monospacedDigit()
                 .contentTransition(.numericText())
+            BugReportButton()
             DonateButton(isPresented: Binding(get: { model.showDonate }, set: { model.showDonate = $0 }))
         }
         .font(.system(size: 11))

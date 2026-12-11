@@ -367,6 +367,20 @@ check("Mac capture off: a Mac app still gets through", code == 0 && out.contains
 check("Mac capture off: its traffic is not recorded", afterQuiet == beforeQuiet, "\(beforeQuiet) → \(afterQuiet)")
 engine.settings.macCapture = true
 
+// Bug report: a prefilled GitHub issue that fits GitHub's address limit and carries the crash summary
+let fakeIPS = #"{"app_name":"Snifix"}"# + "\n" + #"{"exception":{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV","subtype":"KERN_INVALID_ADDRESS"},"faultingThread":0,"usedImages":[{"name":"Snifix"}],"threads":[{"frames":[{"imageIndex":0,"symbol":"AppModel.drain()"}]}]}"#
+let crashText = BugReport.crashSummary(fromIPS: fakeIPS) ?? ""
+check("Bug report: crash summary has the exception and the frame",
+      crashText.contains("EXC_BAD_ACCESS") && crashText.contains("AppModel.drain()"), crashText)
+let longRussian = String(repeating: "Приложение упало после второго нажатия Send. ", count: 200)
+let issue = BugReport.issueURL(description: longRussian, steps: "1. Open Edit & Send", environment: "- Snifix test",
+                               crash: (Date(), String(repeating: "Snifix  frame\n", count: 40) + "end"))
+let issueText = issue.absoluteString
+check("Bug report: the issue address fits GitHub's limit", issueText.count <= BugReport.maxURLLength, "\(issueText.count)")
+check("Bug report: title, bug label and body are filled",
+      issueText.hasPrefix(BugReport.newIssue) && issueText.contains("labels=bug") && issueText.contains("title=")
+      && (issue.query?.removingPercentEncoding ?? "").contains("Snifix test"), String(issueText.prefix(300)))
+
 // Encryption
 let sealedSession = try PasswordSeal.seal(Data("tokens".utf8), password: "qwerty")
 check("Session encrypted", PasswordSeal.isSealed(sealedSession) && !String(decoding: sealedSession, as: UTF8.self).contains("tokens"))
