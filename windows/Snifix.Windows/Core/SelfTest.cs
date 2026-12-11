@@ -242,6 +242,13 @@ public static class SelfTest
         await Task.Delay(1000);
         Check("Body budget returns to zero", TransferBudget.Held == 0, $"{TransferBudget.Held} bytes held");
 
+        // Bug report: a prefilled GitHub issue that fits GitHub's address limit
+        var issue = BugReport.IssueUrl(string.Concat(Enumerable.Repeat("Приложение упало после второго нажатия Send. ", 200)),
+            "1. Open Edit & Send", "- Snifix test");
+        Check("Bug report: the issue address fits GitHub's limit", issue.Length <= BugReport.MaxUrlLength, $"{issue.Length}");
+        Check("Bug report: title, bug label and body are filled",
+            issue.StartsWith(BugReport.NewIssue) && issue.Contains("labels=bug") && Uri.UnescapeDataString(issue).Contains("Snifix test"), issue[..Math.Min(200, issue.Length)]);
+
         await Task.Delay(300);
         lock (flows) Check("Flows recorded", flows.Count >= 7, $"{flows.Count}");
         lock (log) Check("Script log", log.Any(l => l.Contains("patched")), string.Join(";", log));

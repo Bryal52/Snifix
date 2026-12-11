@@ -66,7 +66,7 @@ public partial class MainWindow : Window
         KeyDown += OnKey;
         Closing += (_, _) => state.Shutdown();
         UpdateChrome();
-        Opened += (_, _) => { if (shown != null) ShowDetail(shown); };
+        Opened += (_, _) => { if (shown != null) ShowDetail(shown); ShowBugHintOnce(); };
     }
 
     void OnKey(object? sender, KeyEventArgs e)
@@ -260,6 +260,33 @@ public partial class MainWindow : Window
     void OnScripting(object? s, RoutedEventArgs e) => RulesWindow.Open(this, RuleKind.script, null);
     void OnDevices(object? s, RoutedEventArgs e) => DevicesWindow.Open(this);
     void OnDonate(object? s, RoutedEventArgs e) => new DonateWindow().ShowDialog(this);
+
+    // MARK: - Report a bug
+
+    void OnReportBug(object? s, RoutedEventArgs e) => new BugReportWindow(ShowToast).ShowDialog(this);
+
+    void OnBugHintClose(object? s, RoutedEventArgs e) => FlyoutBase.GetAttachedFlyout(BugButton)?.Hide();
+
+    /// First launch: a gold ring and a hint over the bug button, until it is dismissed once.
+    void ShowBugHintOnce()
+    {
+        if (state.Settings.BugHintSeen) return;
+        BugRing.BorderThickness = new Thickness(1.5);
+        BugIcon.Foreground = (IBrush)this.FindResource("Gold")!;
+        DispatcherTimer.RunOnce(() =>
+        {
+            var flyout = FlyoutBase.GetAttachedFlyout(BugButton);
+            if (flyout == null) return;
+            flyout.Closed += (_, _) =>
+            {
+                state.Settings.BugHintSeen = true;
+                state.SaveSettings();
+                BugRing.BorderThickness = new Thickness(0);
+                BugIcon.Foreground = (IBrush)this.FindResource("Muted")!;
+            };
+            FlyoutBase.ShowAttachedFlyout(BugButton);
+        }, TimeSpan.FromSeconds(1.2));
+    }
     void OnTrust(object? s, RoutedEventArgs e) => state.TrustCertificate();
     void OnAllowDevice(object? s, RoutedEventArgs e) { if ((s as Button)?.Tag is string a) state.AllowDevice(a); }
     void OnDenyDevice(object? s, RoutedEventArgs e) { if ((s as Button)?.Tag is string a) state.DenyDevice(a); }

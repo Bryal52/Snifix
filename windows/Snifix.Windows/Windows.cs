@@ -434,6 +434,7 @@ static class Snapshot
                 if (w == "compose") ComposeWindow.Open(main, AppState.Shared.Visible.FirstOrDefault(f => f.Method == "POST") ?? AppState.Shared.Visible.FirstOrDefault());
                 if (w == "devices") DevicesWindow.Open(main);
                 if (w == "donate") new DonateWindow().Show(main);
+                if (w == "bugreport") new BugReportWindow(_ => { }).Show(main);
             }
             main.SelectForSnapshot();
             Avalonia.Threading.DispatcherTimer.RunOnce(() =>
@@ -448,5 +449,47 @@ static class Snapshot
                 if (Environment.GetEnvironmentVariable("SNIFIX_SNAPSHOT_QUIT") != null) desktop.Shutdown();
             }, TimeSpan.FromSeconds(1.5));
         }, TimeSpan.FromSeconds(delay));
+    }
+}
+
+/// "Report a bug": what happened, steps, versions; opens a prefilled GitHub issue in the browser.
+public sealed class BugReportWindow : Window
+{
+    public BugReportWindow(Action<string> toast)
+    {
+        Title = "Report a Bug";
+        Width = 460; SizeToContent = SizeToContent.Height; CanResize = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var p = new StackPanel { Spacing = 8, Margin = new Thickness(20) };
+        p.Children.Add(new TextBlock { Text = "Report a bug", FontSize = 16, FontWeight = FontWeight.SemiBold });
+        p.Children.Add(Ui.Text("What happened?", 12, "#8D879C"));
+        var what = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 80 };
+        p.Children.Add(what);
+        var missing = new TextBlock { Text = "Describe what happened first", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#FF5A52")), IsVisible = false };
+        p.Children.Add(missing);
+        p.Children.Add(Ui.Text("Steps to repeat (optional)", 12, "#8D879C"));
+        var steps = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 56 };
+        p.Children.Add(steps);
+        var details = new CheckBox { Content = "Add Snifix and Windows versions", IsChecked = true };
+        p.Children.Add(details);
+        p.Children.Add(Ui.Text("The report opens as a public GitHub issue: press Submit there. Requests, tokens and device data are never added.", 11, "#8D879C"));
+        what.TextChanged += (_, _) => { if (!string.IsNullOrWhiteSpace(what.Text)) missing.IsVisible = false; };
+        var cancel = new Button { Content = "Cancel", Classes = { "tool" } };
+        cancel.Click += (_, _) => Close();
+        var send = new Button { Content = "Send report", Classes = { "tool", "gold" } };
+        send.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(what.Text)) { missing.IsVisible = true; return; }
+            var url = BugReport.IssueUrl(what.Text!, steps.Text ?? "", details.IsChecked == true ? BugReport.Environment() : null);
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            Close();
+            toast("Finish the report on GitHub: press Submit");
+        };
+        p.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 6, 0, 0), Children = { cancel, send },
+        });
+        Content = p;
     }
 }

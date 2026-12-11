@@ -90,14 +90,29 @@
 
       <!-- Status bar -->
       <Border DockPanel.Dock="Bottom" Background="#121017" BorderBrush="#2A2633" BorderThickness="0,1,0,0" Padding="12,4">
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="#4ADE80"/>
             <SelectableTextBlock x:Name="AddressText" FontSize="11" Foreground="{StaticResource Muted}"/>
           </StackPanel>
           <TextBlock x:Name="ProxyStatusText" Grid.Column="1" Margin="16,0,0,0" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
           <TextBlock x:Name="CountText" Grid.Column="3" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,12,0"/>
-          <Button x:Name="DonateButton" Grid.Column="4" Classes="tool" Padding="9,2" Click="OnDonate" ToolTip.Tip="Buy the author a coffee">
+          <Button x:Name="BugButton" Grid.Column="4" Classes="tool" Padding="3" Margin="0,0,8,0" Click="OnReportBug" ToolTip.Tip="Report a bug">
+            <Border x:Name="BugRing" Width="22" Height="22" CornerRadius="11" BorderThickness="0" BorderBrush="{StaticResource Gold}">
+              <PathIcon x:Name="BugIcon" Width="13" Height="13" Foreground="{StaticResource Muted}"
+                        Data="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0z M4 10h3v1.6H4z M17 10h3v1.6h-3z M4 15h3v1.6H4z M17 15h3v1.6h-3z M9 3.5l1.2-.7 1.4 2.4-1.2.7z M15 3.5l-1.2-.7-1.4 2.4 1.2.7z"/>
+            </Border>
+            <FlyoutBase.AttachedFlyout>
+              <Flyout Placement="Top" ShowMode="Standard">
+                <StackPanel Width="230" Spacing="6" Margin="4">
+                  <TextBlock Text="Found a bug?" FontSize="13" FontWeight="SemiBold"/>
+                  <TextBlock Text="Report it here. It takes a minute and helps fix it fast." FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                  <Button Content="Got it" HorizontalAlignment="Right" Classes="tool" Click="OnBugHintClose"/>
+                </StackPanel>
+              </Flyout>
+            </FlyoutBase.AttachedFlyout>
+          </Button>
+          <Button x:Name="DonateButton" Grid.Column="5" Classes="tool" Padding="9,2" Click="OnDonate" ToolTip.Tip="Buy the author a coffee">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <PathIcon Width="13" Height="13" Foreground="{StaticResource Gold}"
                         Data="M3 8h13v5a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z M16 9h2a3 3 0 0 1 0 6h-2v-2h2a1 1 0 0 0 0-2h-2z M2 20h15v2H2z M7 2h2v4H7z M11 3h2v3h-2z"/>

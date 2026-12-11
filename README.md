@@ -16,17 +16,17 @@
   <img src="https://img.shields.io/badge/SwiftUI-macOS-1575F9?logo=swift&logoColor=white" alt="SwiftUI">
   <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/Avalonia-11-8B44AC" alt="Avalonia 11">
-  <a href="https://github.com/Bryal52/Snifix/releases/latest"><img src="https://img.shields.io/badge/%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F-1.1.0-FFB52E" alt="Версия 1.1.0"></a>
+  <a href="https://github.com/Bryal52/Snifix/releases/latest"><img src="https://img.shields.io/badge/%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F-1.2.0-FFB52E" alt="Версия 1.2.0"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Bryal52/Snifix/releases/latest/download/Snifix-1.1.0.dmg"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_%D0%B4%D0%BB%D1%8F_macOS-1.1.0-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Скачать для macOS" height="36"></a>
+  <a href="https://github.com/Bryal52/Snifix/releases/latest/download/Snifix-1.2.0.dmg"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_%D0%B4%D0%BB%D1%8F_macOS-1.2.0-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Скачать для macOS" height="36"></a>
   &nbsp;
-  <a href="https://github.com/Bryal52/Snifix/releases/latest/download/Snifix-1.1.0-Setup.exe"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_%D0%B4%D0%BB%D1%8F_Windows-1.1.0-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Скачать для Windows" height="36"></a>
+  <a href="https://github.com/Bryal52/Snifix/releases/latest/download/Snifix-1.2.0-Setup.exe"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_%D0%B4%D0%BB%D1%8F_Windows-1.2.0-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Скачать для Windows" height="36"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Bryal52/Snifix/releases/latest/download/Snifix-1.1.0-windows-x64.zip">Windows без установки (zip)</a> ·
+  <a href="https://github.com/Bryal52/Snifix/releases/latest/download/Snifix-1.2.0-windows-x64.zip">Windows без установки (zip)</a> ·
   <a href="https://github.com/Bryal52/Snifix/releases/latest/download/Snifix-Guide-RU.pdf">Инструкция со скриншотами (PDF)</a>
 </p>
 
@@ -57,6 +57,7 @@
 - Просмотр заголовков, тела, JSON‑дерева, cookies, Raw и сводки; распаковка gzip, deflate и brotli
 - **Edit & Send** — изменить и отправить запрос, поправить ответ (или написать его с нуля) и подменять его для приложения; изменённый ответ сохраняется новой версией Map Local с номером, повторы не дублируются
 - Повтор запроса, копирование как cURL, экспорт в HAR, сохранение и открытие сессий
+- Кнопка с жучком в правом нижнем углу — сообщить об ошибке: откроется готовая заявка на GitHub с версией программы (на Mac — и с последним вылетом); запросы и токены в неё не попадают
 
 ## Требования
 
