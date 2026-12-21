@@ -8,9 +8,21 @@ struct DetailView: View {
     var body: some View {
         Group {
             if let flow = model.focusedFlow {
-                HSplitView {
-                    RequestPane(flow: flow).frame(minWidth: 280)
-                    ResponsePane(flow: flow).frame(minWidth: 280)
+                VStack(spacing: 0) {
+                    if let note = flow.note, !note.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "note.text").foregroundStyle(Theme.gold)
+                            Text(note).font(.system(size: 12)).textSelection(.enabled)
+                            Spacer()
+                            Button("Edit") { model.noteEditingID = flow.id }.buttonStyle(.borderless).font(.system(size: 11))
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Theme.gold.opacity(0.10))
+                    }
+                    HSplitView {
+                        RequestPane(flow: flow).frame(minWidth: 280)
+                        ResponsePane(flow: flow).frame(minWidth: 280)
+                    }
                 }
                 .id(flow.id)
                 .transition(.opacity)
@@ -236,7 +248,8 @@ struct BodyView: View {
                 }
                 .font(.system(size: 11))
                 .padding(.horizontal, 12).padding(.vertical, 4)
-                CodeView(text: isJSON && pretty ? JSONPretty.format(text) : text, json: isJSON)
+                CodeView(text: isJSON && pretty ? JSONPretty.format(text) : text, json: isJSON,
+                         highlight: model.searchBodies ? model.search : "")
             }
         } else {
             VStack(spacing: 0) {

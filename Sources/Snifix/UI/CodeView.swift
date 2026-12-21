@@ -89,6 +89,8 @@ struct CodeView: NSViewRepresentable {
     var text: String
     var json: Bool = false
     var editable: Bool = false
+    /// Words to mark (body search); the first match is scrolled into view.
+    var highlight: String = ""
     var onChange: ((String) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -122,12 +124,15 @@ struct CodeView: NSViewRepresentable {
         context.coordinator.parent = self
         guard let tv = scroll.documentView as? NSTextView else { return }
         tv.isEditable = editable
-        if context.coordinator.lastText != text { context.coordinator.apply(text, to: tv) }
+        if context.coordinator.lastText != text || context.coordinator.lastHighlight != highlight {
+            context.coordinator.apply(text, to: tv)
+        }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: CodeView
         var lastText: String?
+        var lastHighlight = ""
         init(_ p: CodeView) { parent = p }
 
         func apply(_ text: String, to tv: NSTextView) {
@@ -138,6 +143,29 @@ struct CodeView: NSViewRepresentable {
             // exception, thrown inside a SwiftUI update, broke the app's state and crashed it moments later.
             tv.selectedRanges = parent.editable ? Self.clamped(selected, to: (text as NSString).length)
                                                 : [NSValue(range: NSRange(location: 0, length: 0))]
+            lastHighlight = parent.highlight
+            mark(parent.highlight, in: tv)
+        }
+
+        /// Gold background on every match of every search word, case-insensitive; scrolls to the first one.
+        private func mark(_ query: String, in tv: NSTextView) {
+            let words = query.split(separator: " ").map(String.init).filter { !$0.isEmpty }
+            guard !words.isEmpty, let storage = tv.textStorage else { return }
+            let all = storage.string as NSString
+            var first: NSRange?
+            for word in words {
+                var range = NSRange(location: 0, length: all.length)
+                var found = 0
+                while found < 2000 {
+                    let r = all.range(of: word, options: .caseInsensitive, range: range)
+                    if r.location == NSNotFound { break }
+                    storage.addAttribute(.backgroundColor, value: Theme.nsGold.withAlphaComponent(0.45), range: r)
+                    if first == nil || r.location < first!.location { first = r }
+                    found += 1
+                    range = NSRange(location: r.location + r.length, length: all.length - r.location - r.length)
+                }
+            }
+            if let first { tv.scrollRangeToVisible(first) }
         }
 
         /// Selection ranges cut to `length`; never empty.

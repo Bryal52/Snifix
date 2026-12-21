@@ -195,6 +195,7 @@ struct MapLocalFields: View {
                     Label("The body is not valid JSON", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 11)).foregroundStyle(Theme.amber)
                 }
+                MapLocalSequenceFields(rule: $rule)
             case .file, .directory:
                 let isDir = rule.mapLocal.source == .directory
                 HStack {
@@ -245,6 +246,109 @@ struct MapLocalFields: View {
             rule.mapLocal.path = (url.path as NSString).abbreviatingWithTildeInPath
             rule.mapLocal.source = .file
         }
+    }
+}
+
+/// "Then respond with": responses for the 2nd, 3rd… call of the rule. Steps are always read and written
+/// through a bounds-checked index, so deleting one while its editor is on screen cannot crash.
+struct MapLocalSequenceFields: View {
+    @Binding var rule: Rule
+    @Environment(AppModel.self) private var model
+
+    private var steps: [MapLocalAction] { rule.mapLocal.next ?? [] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider().padding(.vertical, 4)
+            HStack {
+                FieldLabel(text: "Then respond with")
+                Spacer()
+                if !steps.isEmpty {
+                    Button("Restart Sequence") {
+                        model.engine.restartSequence(rule.id)
+                        model.showToast("Sequence restarts from call 1")
+                    }
+                    .buttonStyle(.borderless).font(.system(size: 11))
+                }
+            }
+            Text("Each call of this request gets the next response — test retries and errors.")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+            ForEach(Array(steps.indices), id: \.self) { index in
+                stepEditor(index)
+            }
+            HStack {
+                Button { addStep() } label: { Label("Add Next Response", systemImage: "plus") }
+                    .buttonStyle(.borderless).foregroundStyle(Theme.gold)
+                Spacer()
+                if !steps.isEmpty {
+                    Picker("After the last response", selection: Binding(
+                        get: { rule.mapLocal.afterLast ?? .repeatLast },
+                        set: { rule.mapLocal.afterLast = $0 == .repeatLast ? nil : $0 })) {
+                        Text("Keep repeating it").tag(SequenceEnd.repeatLast)
+                        Text("Start over").tag(SequenceEnd.restart)
+                    }
+                    .fixedSize()
+                    .font(.system(size: 11.5))
+                }
+            }
+        }
+        .focusEffectDisabled()
+    }
+
+    private func stepEditor(_ index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Call \(index + 2)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.gold)
+                Text("Status").font(.system(size: 12)).foregroundStyle(.secondary)
+                NumberField(value: Binding(get: { step(index)?.statusCode ?? 200 },
+                                           set: { v in edit(index) { $0.statusCode = v } }), placeholder: "200")
+                    .textFieldStyle(.roundedBorder).frame(width: 70)
+                Menu("Preset") {
+                    ForEach([200, 201, 204, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503], id: \.self) { code in
+                        Button("\(code) \(ResponseData.standardReason(code))") { edit(index) { $0.statusCode = code } }
+                    }
+                }
+                .fixedSize()
+                Spacer()
+                Button { removeStep(index) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .help("Remove this response")
+            }
+            CodeView(text: step(index)?.body ?? "", json: true, editable: true) { text in edit(index) { $0.body = text } }
+                .frame(height: 140)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.background))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.stroke))
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.03)))
+    }
+
+    private func step(_ index: Int) -> MapLocalAction? {
+        let list = rule.mapLocal.next ?? []
+        return list.indices.contains(index) ? list[index] : nil
+    }
+
+    private func edit(_ index: Int, _ change: (inout MapLocalAction) -> Void) {
+        var list = rule.mapLocal.next ?? []
+        guard list.indices.contains(index) else { return }
+        change(&list[index])
+        rule.mapLocal.next = list
+    }
+
+    private func addStep() {
+        var next = MapLocalAction()
+        next.statusCode = 200
+        next.headers = rule.mapLocal.headers
+        next.body = "{}"
+        rule.mapLocal.next = (rule.mapLocal.next ?? []) + [next]
+    }
+
+    private func removeStep(_ index: Int) {
+        var list = rule.mapLocal.next ?? []
+        guard list.indices.contains(index) else { return }
+        list.remove(at: index)
+        rule.mapLocal.next = list.isEmpty ? nil : list
+        if list.isEmpty { rule.mapLocal.afterLast = nil }
     }
 }
 

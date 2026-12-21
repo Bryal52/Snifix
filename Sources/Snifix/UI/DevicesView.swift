@@ -380,6 +380,19 @@ struct SettingsView: View {
                     ForEach([256, 512, 1024, 2048, 4096], id: \.self) { Text($0 < 1024 ? "\($0) MB" : "\($0 / 1024) GB").tag($0) }
                 }
                 Text("Above this, the oldest requests keep their headers but lose their bodies.").font(.caption).foregroundStyle(.secondary)
+                Toggle("Hide noisy domains", isOn: Binding(get: { model.hideNoise }, set: { model.hideNoise = $0 }))
+                TextEditor(text: Binding(get: { model.noiseHosts.joined(separator: "\n") },
+                                         set: { model.noiseHosts = $0.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) } }))
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(height: 110)
+                    .scrollContentBackground(.hidden)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                HStack {
+                    Text("One domain per line; *.example.com covers its subdomains. Right-click a request → Hide to add one.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset to Defaults") { model.noiseHosts = AppModel.defaultNoise }
+                }
             }
             Section("Files") {
                 Button("Open Snifix Folder") { NSWorkspace.shared.open(model.supportDirectory) }

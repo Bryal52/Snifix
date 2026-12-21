@@ -141,6 +141,9 @@ public struct FlowData: Sendable, Identifiable, Codable {
     public var bodiesDropped: Bool?
     /// The request body itself was removed, so the request cannot be sent again as it was.
     public var requestBodyDropped: Bool?
+    /// Marked by the user in the list, with an optional note; kept in saved sessions.
+    public var starred: Bool?
+    public var note: String?
 
     public var duration: TimeInterval? { completedAt.map { $0.timeIntervalSince(startedAt) } }
 }

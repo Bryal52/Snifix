@@ -28,6 +28,8 @@ struct FlowRow: Identifiable, Hashable {
     var isPaused: Bool
     var isTunnel: Bool
     var isWebSocket: Bool
+    var starred: Bool
+    var note: String
     var isActive: Bool
     var ruleNames: String
     var errorText: String
@@ -36,6 +38,8 @@ struct FlowRow: Identifiable, Hashable {
 
     init(_ f: FlowData) {
         id = f.id
+        starred = f.starred == true
+        note = f.note ?? ""
         method = f.request.method
         url = f.request.method == "CONNECT" ? "\(f.request.host):\(f.request.port)" : f.request.url
         host = f.request.host
@@ -208,6 +212,12 @@ struct PendingBreakpoint: Identifiable {
     var id: UUID { event.id }
 }
 
+struct ComparePair: Identifiable {
+    let a: Int
+    let b: Int
+    var id: String { "\(a)-\(b)" }
+}
+
 struct Toast: Identifiable, Equatable {
     let id = UUID()
     var text: String
@@ -280,6 +290,28 @@ final class AppModel {
 
     // Filters
     var search = "" { didSet { refreshVisible() } }
+    /// Search also looks inside request and response bodies (and highlights matches there).
+    var searchBodies = false { didSet { refreshVisible() } }
+    var starredOnly = false { didSet { refreshVisible() } }
+    /// Two requests picked for Compare, and the request whose note is being edited.
+    var comparePair: ComparePair?
+    var noteEditingID: Int?
+    /// Hides analytics, Apple and similar background domains from the list.
+    var hideNoise = UserDefaults.standard.bool(forKey: "hideNoise") {
+        didSet { UserDefaults.standard.set(hideNoise, forKey: "hideNoise"); refreshVisible() }
+    }
+    var noiseHosts: [String] = UserDefaults.standard.stringArray(forKey: "noiseHosts") ?? AppModel.defaultNoise {
+        didSet { UserDefaults.standard.set(noiseHosts, forKey: "noiseHosts"); refreshVisible() }
+    }
+    static let defaultNoise = [
+        "*.apple.com", "*.icloud.com", "*.mzstatic.com", "*.google-analytics.com", "*.googletagmanager.com",
+        "app-measurement.com", "*.app-measurement.com", "*.crashlytics.com", "firebaselogging-pa.googleapis.com",
+        "*.doubleclick.net", "*.facebook.com", "*.appsflyer.com", "*.appsflyersdk.com", "*.adjust.com",
+        "mc.yandex.ru", "*.appmetrica.yandex.net", "*.amplitude.com", "*.mixpanel.com", "*.sentry.io",
+        "*.branch.io", "*.onesignal.com",
+    ]
+    /// Decoded, lowercased bodies for body search, built on first use.
+    private var bodyTextCache: [Int: String] = [:]
     var category: CategoryFilter = .all { didSet { refreshVisible() } }
     var statusFilter: StatusFilter = .all { didSet { refreshVisible() } }
     var sidebar: SidebarItem? = .all { didSet { refreshVisible() } }
@@ -474,7 +506,11 @@ final class AppModel {
         }
         guard !updates.isEmpty else { return }
         var newCount = 0
-        for f in updates {
+        for update in updates {
+            // The engine knows nothing of stars and notes: keep the user's
+            var f = update
+            if f.starred == nil { f.starred = flows[f.id]?.starred }
+            if f.note == nil { f.note = flows[f.id]?.note }
             if case .failed(let message) = f.state, message == Delivery.appStoppedWaiting,
                flows[f.id].map({ if case .failed = $0.state { return false } else { return true } }) ?? true {
                 showToast("The app stopped waiting and did not get the response — see the request in the list",
@@ -505,12 +541,14 @@ final class AppModel {
     }
 
     private func store(_ f: FlowData) {
+        bodyTextCache[f.id] = nil
         let size = f.request.body.count + (f.response?.body.count ?? 0) + f.webSocketMessages.reduce(0) { $0 + $1.payload.count }
         storedBodyBytes += size - (bodyBytes.updateValue(size, forKey: f.id) ?? 0)
         flows[f.id] = f
     }
 
     private func forget(_ id: Int) {
+        bodyTextCache[id] = nil
         flows.removeValue(forKey: id)
         storedBodyBytes -= bodyBytes.removeValue(forKey: id) ?? 0
     }
@@ -655,9 +693,14 @@ final class AppModel {
             }
             if !category.matches(r) { return false }
             if statusFilter != .all && !statusFilter.matches(r.statusCode) { return false }
+            if starredOnly && !r.starred { return false }
+            if hideNoise && isNoise(r.host) { return false }
             if terms.isEmpty { return true }
-            let hay = "\(r.method) \(r.url) \(r.statusCode) \(r.appName)".lowercased()
-            return terms.allSatisfy { hay.contains($0) }
+            let hay = "\(r.method) \(r.url) \(r.statusCode) \(r.note)".lowercased()
+            if terms.allSatisfy({ hay.contains($0) }) { return true }
+            guard searchBodies else { return false }
+            let body = bodyText(r.id)
+            return terms.allSatisfy { body.contains($0) }
         }
         out.sort(using: sortOrder)
         visibleRows = out
@@ -667,12 +710,188 @@ final class AppModel {
         rows.removeAll()
         rowIndex.removeAll()
         flows.removeAll()
+        bodyTextCache.removeAll()
         bodyBytes.removeAll()
         storedBodyBytes = 0
         selection.removeAll()
         focusedID = nil
         rebuildSummaries()
         refreshVisible()
+    }
+
+    private func bodyText(_ id: Int) -> String {
+        if let t = bodyTextCache[id] { return t }
+        guard let f = flows[id] else { return "" }
+        func text(_ data: Data, _ headers: [HTTPHeader]) -> String {
+            String(decoding: BodyCodec.decoded(data, headers: headers).prefix(2_000_000), as: UTF8.self)
+        }
+        var t = text(f.request.body, f.request.headers)
+        if let r = f.response { t += "\n" + text(r.body, r.headers) }
+        t = t.lowercased()
+        bodyTextCache[id] = t
+        return t
+    }
+
+    func isNoise(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return noiseHosts.contains { raw in
+            let p = raw.trimmingCharacters(in: .whitespaces).lowercased()
+            if p.hasPrefix("*.") { let base = String(p.dropFirst(2)); return h == base || h.hasSuffix("." + base) }
+            return !p.isEmpty && h == p
+        }
+    }
+
+    func hideDomain(_ host: String) {
+        if !noiseHosts.contains(host) { noiseHosts.append(host) }
+        hideNoise = true
+        showToast("\(host) is hidden · Settings → List to bring it back", symbol: "eye.slash.fill")
+    }
+
+    // MARK: - Stars and notes
+
+    func toggleStar(_ ids: Set<Int>) {
+        let on = !ids.allSatisfy { flows[$0]?.starred == true }
+        for id in ids { change(id) { $0.starred = on } }
+    }
+
+    func setNote(_ id: Int, _ text: String) {
+        change(id) { $0.note = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    private func change(_ id: Int, _ edit: (inout FlowData) -> Void) {
+        guard var f = flows[id] else { return }
+        edit(&f)
+        flows[id] = f
+        if let i = rowIndex[id] { rows[i] = FlowRow(f) }
+        refreshVisible()
+    }
+
+    // MARK: - Scenarios
+
+    var scenarios: [RuleGroup] { rules.groups.filter { $0.scenario == true } }
+    var activeScenario: RuleGroup? { scenarios.first { $0.enabled } }
+
+    /// Switches one scenario on and the other scenarios off; nil switches them all off.
+    func activateScenario(_ id: UUID?) {
+        var doc = rules
+        for i in doc.groups.indices where doc.groups[i].scenario == true { doc.groups[i].enabled = doc.groups[i].id == id }
+        rules = doc
+        flushRulesSave()
+        let name = doc.groups.first { $0.id == id }?.name
+        showToast(name.map { "Scenario “\($0)” is on" } ?? "No scenario", symbol: "theatermasks.fill")
+    }
+
+    func setScenario(_ groupID: UUID, _ on: Bool) {
+        guard let i = rules.groups.firstIndex(where: { $0.id == groupID }) else { return }
+        rules.groups[i].scenario = on ? true : nil
+    }
+
+    /// Map Local for this request: the 1st call gets 500, the next ones the response it had.
+    func makeSequenceRule(from flow: FlowData) -> Rule {
+        var rule = makeRule(kind: .mapLocal, from: flow)
+        rule.name = "Sequence · \(rule.name)"
+        rule.matcher.methods = [flow.request.method]
+        let real = rule.mapLocal
+        rule.mapLocal.statusCode = 500
+        rule.mapLocal.body = #"{"error":"Internal Server Error"}"#
+        rule.mapLocal.next = [real]
+        return rule
+    }
+
+    /// The response of this request as a mock inside a scenario (switched on with it).
+    func addMock(from flow: FlowData, to groupID: UUID) {
+        var rule = makeRule(kind: .mapLocal, from: flow)
+        rule.matcher.methods = [flow.request.method]
+        rule.groupID = groupID
+        addRule(rule)
+        flushRulesSave()
+        let name = rules.groups.first { $0.id == groupID }?.name ?? "scenario"
+        showToast("Mock added to “\(name)” — edit it in Rules", symbol: "theatermasks.fill")
+    }
+
+    /// A new, empty scenario group (off until chosen).
+    func newScenario() -> UUID {
+        var group = RuleGroup(name: "Scenario \(scenarios.count + 1)")
+        group.scenario = true
+        group.enabled = false
+        rules.groups.append(group)
+        return group.id
+    }
+
+    // MARK: - Simulate
+
+    enum Simulation: CaseIterable, Identifiable {
+        case unauthorized, forbidden, serverError, emptyList, slow1, slow3, slow10, timeout, drop
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .unauthorized: return "401 Unauthorized"
+            case .forbidden: return "403 Forbidden"
+            case .serverError: return "500 Server Error"
+            case .emptyList: return "200 with an Empty List"
+            case .slow1: return "Slow: 1 s"
+            case .slow3: return "Slow: 3 s"
+            case .slow10: return "Slow: 10 s"
+            case .timeout: return "Timeout (no answer for 2 min)"
+            case .drop: return "Drop Connection"
+            }
+        }
+        var short: String {
+            switch self {
+            case .unauthorized: return "401"
+            case .forbidden: return "403"
+            case .serverError: return "500"
+            case .emptyList: return "empty list"
+            case .slow1: return "slow 1 s"
+            case .slow3: return "slow 3 s"
+            case .slow10: return "slow 10 s"
+            case .timeout: return "timeout"
+            case .drop: return "dropped connection"
+            }
+        }
+    }
+
+    private func simulationSuffix(_ flow: FlowData) -> String {
+        "· \(flow.request.method) \(flow.request.host)\(flow.request.pathOnly)"
+    }
+
+    func isSimulating(_ flow: FlowData) -> Bool {
+        let suffix = simulationSuffix(flow)
+        return rules.rules.contains { $0.name.hasPrefix("Simulate ") && $0.name.hasSuffix(suffix) && $0.enabled }
+    }
+
+    /// One click: this request answers 401/500/…, comes slowly, times out or drops. One simulation per request.
+    func simulate(_ s: Simulation, for flow: FlowData) {
+        let r = flow.request
+        let matcher = RuleMatcher(pattern: r.scheme + "://" + r.authority + r.pathOnly, includeSubpaths: false, methods: [r.method])
+        let suffix = simulationSuffix(flow)
+        var rule = Rule(name: "Simulate \(s.short) \(suffix)", kind: .mapLocal, matcher: matcher)
+        switch s {
+        case .unauthorized, .forbidden, .serverError, .emptyList:
+            rule.mapLocal.statusCode = s == .unauthorized ? 401 : s == .forbidden ? 403 : s == .serverError ? 500 : 200
+            rule.mapLocal.body = s == .emptyList ? "[]" : #"{"error":"\#(s.title.dropFirst(4))"}"#
+        case .slow1, .slow3, .slow10, .timeout:
+            rule.kind = .throttle
+            rule.throttle.latencyMs = s == .slow1 ? 1_000 : s == .slow3 ? 3_000 : s == .slow10 ? 10_000 : 120_000
+            rule.throttle.downloadKbps = 0
+        case .drop:
+            rule.kind = .block
+            rule.blockMode = .dropConnection
+        }
+        var doc = rules
+        doc.rules.removeAll { $0.name.hasPrefix("Simulate ") && $0.name.hasSuffix(suffix) }
+        // First in the list, so it wins over other mocks of the same request
+        doc.rules.insert(rule, at: 0)
+        rules = doc
+        flushRulesSave()
+        showToast("\(r.method) \(r.pathOnly): \(s.short) · Stop it from the same menu", symbol: "wand.and.stars")
+    }
+
+    func stopSimulating(_ flow: FlowData) {
+        let suffix = simulationSuffix(flow)
+        rules.rules.removeAll { $0.name.hasPrefix("Simulate ") && $0.name.hasSuffix(suffix) }
+        flushRulesSave()
+        showToast("\(flow.request.pathOnly) answers normally again")
     }
 
     func remove(_ ids: Set<Int>) {

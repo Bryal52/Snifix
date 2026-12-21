@@ -26,8 +26,14 @@ public struct MapLocalAction: Codable, Hashable, Sendable {
     public var body = ""
     /// File for `.file`, folder for `.directory` (the rest of the URL path is looked up inside it).
     public var path = ""
+    /// Responses for the 2nd, 3rd… call of the rule (this one answers the 1st), to test retries.
+    public var next: [MapLocalAction]?
+    /// What comes after the last response of the sequence.
+    public var afterLast: SequenceEnd?
     public init() {}
 }
+
+public enum SequenceEnd: String, Codable, Hashable, Sendable { case repeatLast, restart }
 
 public struct MapRemoteAction: Codable, Hashable, Sendable {
     public var scheme = ""
@@ -121,6 +127,8 @@ public struct RuleGroup: Codable, Identifiable, Hashable, Sendable {
     public var id = UUID()
     public var name: String
     public var enabled = true
+    /// A scenario is switched on from the toolbar in one click, and the other scenarios go off.
+    public var scenario: Bool?
     public init(name: String) { self.name = name }
 }
 

@@ -339,8 +339,7 @@ public final class ProxyEngine: @unchecked Sendable {
 
         var response: ResponseData
         if let rule = doc.activeRules(.mapLocal).first(where: { $0.matcher.matches(request) }) {
-            recorder?.addRule(rule.name)
-            response = MapLocal.response(for: rule, request: request)
+            response = mockResponse(rule, request: request, recorder: recorder)
             madeHere = true
         } else {
             if let rule = doc.activeRules(.breakpoint).first(where: { $0.breakOnRequest && $0.matcher.matches(request) }),
@@ -357,8 +356,7 @@ public final class ProxyEngine: @unchecked Sendable {
                 // Rules changed while the request waited (a new mock, a new rewrite) count for it too
                 doc = rules
                 if let mock = doc.activeRules(.mapLocal).first(where: { $0.matcher.matches(request) }) {
-                    recorder?.addRule(mock.name)
-                    return await finish(MapLocal.response(for: mock, request: request), request: request, doc: doc,
+                    return await finish(mockResponse(mock, request: request, recorder: recorder), request: request, doc: doc,
                                   recorder: recorder, flowID: flowID, madeHere: true)
                 }
             }
@@ -389,6 +387,34 @@ public final class ProxyEngine: @unchecked Sendable {
             }
         }
         return await finish(response, request: request, doc: doc, recorder: recorder, flowID: flowID, madeHere: madeHere)
+    }
+
+    /// Calls of each Map Local sequence; an edited rule starts again (its key changes).
+    private let mockCalls = NIOLockedValueBox<[String: Int]>([:])
+
+    /// Map Local answer; a rule with `next` responses answers in turn (1st call, 2nd call…).
+    func mockResponse(_ rule: Rule, request: RequestData, recorder: FlowRecorder?) -> ResponseData {
+        guard let next = rule.mapLocal.next, !next.isEmpty else {
+            recorder?.addRule(rule.name)
+            return MapLocal.response(for: rule, request: request)
+        }
+        let steps = [rule.mapLocal] + next
+        let key = "\(rule.id.uuidString)|\(rule.mapLocal.hashValue)"
+        let call = mockCalls.withLockedValue { c -> Int in
+            defer { c[key, default: 0] += 1 }
+            return c[key, default: 0]
+        }
+        let index = rule.mapLocal.afterLast == .restart ? call % steps.count : min(call, steps.count - 1)
+        recorder?.addRule("\(rule.name) · response \(index + 1) of \(steps.count)")
+        var step = rule
+        step.mapLocal = steps[index]
+        step.mapLocal.next = nil
+        return MapLocal.response(for: step, request: request)
+    }
+
+    /// The sequence of this rule answers with its first response again.
+    public func restartSequence(_ id: UUID) {
+        mockCalls.withLockedValue { c in c = c.filter { !$0.key.hasPrefix(id.uuidString) } }
     }
 
     /// Response rules, the response breakpoint and network conditions, then the answer to the client.

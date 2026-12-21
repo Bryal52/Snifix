@@ -59,6 +59,16 @@ Jint). Same `rules.json` format on both. Public repo: github.com/Bryal52/Snifix.
 
 `Sources/SnifixSelfTest/main.swift` — one long script: `check(name, ok, detail)`; add a check for every fix.
 
+## Tester features (Mac)
+Right-click a request (`FlowContextMenu` in MainView): Simulate (401/403/500/empty list/slow/timeout/drop →
+`AppModel.simulate`, rules named "Simulate … · METHOD host/path", one per request), Mock Sequence (500 then the real
+response, `MapLocalAction.next` + `afterLast`, counter in `ProxyEngine.mockResponse`, `restartSequence`), Scenario
+(groups with `RuleGroup.scenario`, `activateScenario`, toolbar `ScenarioMenu`, "Mock This Response in"), Star / Note
+(`FlowData.starred/note`, kept through engine updates in `drain()`), Compare (2 selected → `CompareView`/`FlowDiff`),
+Hide domain (`noiseHosts`/`hideNoise` in UserDefaults, list in Settings → List), Search Inside Bodies (`searchBodies`,
+`bodyTextCache`, `CodeView(highlight:)`). Filter bar: starred-only and hide-noise toggles, "Bodies" chip in search.
+Every new feature must also be reachable from the right-click menu (user rule).
+
 ## Layout (Windows, `windows/Snifix.Windows`)
 `Core/ProxyEngine.cs` (settings, Titanium handlers OnTunnel/OnRequest/OnResponse/OnAfterResponse, `TransferBudget`,
 Map Local, cert page), `Core/Rules.cs`, `Core/Flow.cs` (Flow model, `Body.Decoded` 64 MB cap), `Core/ScriptRunner.cs`
@@ -85,7 +95,7 @@ Keychain service "Snifix"), `system-proxy-backup.json`; Windows `snifix-ca.pfx`.
 `SNIFIX_SNAPSHOT_QUIT=1` saves window PNGs (`Snifix.png`, `window1.png` for sheets/popovers). Extras:
 `_WINDOWS=compose|rules|devices|breakpoints`, `_SELECT`, `_RULE`, `_COMPOSE_BODY`, `_COMPOSE_SEND=N`,
 `_COMPOSE_MOCKS="a|b"`, `_ACCESS="ip=iPhone,…"`, `_DEVICES`, `_BUGREPORT`, `_SIDEBAR_TAP=<key>`, `_PROXY_ON`,
-`_DONATE`, `_DEVICE_TAB`, `_DELETE_RULES`. Use port 9393 in the test settings.json with
+`_DONATE`, `_DEVICE_TAB`, `_DELETE_RULES`, `_COMPARE="1,2"`. Use port 9393 in the test settings.json with
 `"enableSystemProxyOnLaunch": false` so the real Mac proxy is never touched. Sheets/popovers keep the app from
 quitting — `pkill -f build/debug/Snifix` afterwards. Windows app runs on the Mac with the same `SNIFIX_SNAPSHOT*`.
 UserDefaults of the debug binary live in domain `Snifix` (e.g. `defaults delete Snifix bugReportHintSeen`).

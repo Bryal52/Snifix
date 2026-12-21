@@ -271,6 +271,25 @@ if let i = engine.rules.rules.firstIndex(where: { $0.name == "Кэш" }) { engin
 check("Map Local: an edited mock answers the next request", out.contains(#"{"v":2}"#), out)
 engine.rules.rules.removeAll { $0.name == "Кэш" }
 
+// Map Local sequence: 1st call 500, then 200, then the last one keeps answering (or it starts over)
+var sequence = Rule(name: "Очередь", kind: .mapLocal, matcher: RuleMatcher(pattern: "https://example.com/seq", includeSubpaths: false))
+sequence.mapLocal.statusCode = 500
+sequence.mapLocal.body = #"{"try":1}"#
+var second = MapLocalAction(); second.body = #"{"try":2}"#
+sequence.mapLocal.next = [second]
+engine.rules.rules.insert(sequence, at: 0)
+let calls = (0..<3).map { _ in curl(["https://example.com/seq"]).0 }
+check("Map Local sequence: 500, then 200, then the last again",
+      calls[0].contains(" 500") && calls[0].contains(#"{"try":1}"#) && calls[1].contains(#"{"try":2}"#) && calls[2].contains(#"{"try":2}"#),
+      calls.map { String($0.prefix(40)) }.joined(separator: " | "))
+if let i = engine.rules.rules.firstIndex(where: { $0.name == "Очередь" }) { engine.rules.rules[i].mapLocal.afterLast = .restart }
+let looped = (0..<3).map { _ in curl(["https://example.com/seq"]).0 }
+check("Map Local sequence: start over after the last",
+      looped[0].contains(#"{"try":1}"#) && looped[1].contains(#"{"try":2}"#) && looped[2].contains(#"{"try":1}"#),
+      looped.map { String($0.prefix(40)) }.joined(separator: " | "))
+engine.restartSequence(sequence.id)
+engine.rules.rules.removeAll { $0.name == "Очередь" }
+
 // Breakpoints: what is changed at the pause is exactly what goes on
 var pause = Rule(name: "Пауза", kind: .breakpoint, matcher: RuleMatcher(pattern: "https://httpbin.org/anything/bp"))
 pause.breakOnRequest = true

@@ -343,9 +343,17 @@ struct GroupHeader: View {
                     .foregroundStyle(group.enabled ? Theme.gold : .secondary)
                     .onTapGesture(count: 2) { name = group.name; editing = true }
             }
+            if group.scenario == true {
+                Text("Scenario")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Color.black.opacity(0.8))
+                    .padding(.horizontal, 6).padding(.vertical, 1.5)
+                    .background(Capsule().fill(Theme.gold))
+            }
             Spacer()
             Menu {
                 Button("Rename") { name = group.name; editing = true }
+                scenarioButton
                 Button("Enable All Rules") { setAll(true) }
                 Button("Disable All Rules") { setAll(false) }
                 Divider()
@@ -363,6 +371,17 @@ struct GroupHeader: View {
                 }
             } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).fixedSize()
+        }
+        .contextMenu {
+            Button("Rename") { name = group.name; editing = true }
+            scenarioButton
+        }
+    }
+
+    /// A scenario is switched on from the toolbar in one click, and the other scenarios go off.
+    private var scenarioButton: some View {
+        Button(group.scenario == true ? "Stop Using as Scenario" : "Use as Scenario") {
+            model.setScenario(group.id, group.scenario != true)
         }
     }
 

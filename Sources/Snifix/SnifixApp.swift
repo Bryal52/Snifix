@@ -60,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Only the look of the button: the Mac's network settings stay untouched
                 if env["SNIFIX_SNAPSHOT_PROXY_ON"] != nil { model.systemProxyEnabled = true }
                 if env["SNIFIX_SNAPSHOT_DONATE"] != nil { model.showDonate = true }
+                // SNIFIX_SNAPSHOT_COMPARE="1,2": the Compare window for these two requests
+                if let pair = env["SNIFIX_SNAPSHOT_COMPARE"]?.split(separator: ",").compactMap({ Int($0) }), pair.count == 2 {
+                    model.comparePair = ComparePair(a: pair[0], b: pair[1])
+                }
                 for id in (env["SNIFIX_SNAPSHOT_WINDOWS"] ?? "").split(separator: ",") {
                     BreakpointWindowOpener.openWindow?(String(id))
                 }

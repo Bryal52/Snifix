@@ -51,6 +51,16 @@ struct MainView: View {
         }, set: { _ in })) { prompt in
             AccessRequestSheet(prompt: prompt).environment(model)
         }
+        .sheet(item: Binding(get: { model.comparePair }, set: { model.comparePair = $0 })) { pair in
+            if let a = model.flows[pair.a], let b = model.flows[pair.b] {
+                CompareView(a: a, b: b) { model.comparePair = nil }.environment(model)
+            }
+        }
+        .alert("Note", isPresented: Binding(get: { model.noteEditingID != nil }, set: { if !$0 { model.noteEditingID = nil } })) {
+            NoteAlertFields()
+        } message: {
+            Text("Shown on the request in the list and in its details. Also found by search.")
+        }
         .sheet(isPresented: Binding(get: { model.showDonate }, set: { model.showDonate = $0 })) {
             DonateView().environment(model).tint(Theme.gold)
         }
@@ -186,6 +196,7 @@ struct MainToolbar: ToolbarContent {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if model.settings.macCapture { MacProxyButton() }
+            ScenarioMenu()
             Menu {
                 ForEach(RulesTool.allCases) { tool in
                     Button { open(tool) } label: { Label(tool.title, systemImage: tool.symbol) }
@@ -395,6 +406,10 @@ struct FilterBar: View {
                     .padding(.vertical, 1)
             }
             Spacer(minLength: 6)
+            FilterIconButton(symbol: model.starredOnly ? "star.fill" : "star", on: model.starredOnly,
+                             help: model.starredOnly ? "Show all requests" : "Show starred requests only") { model.starredOnly.toggle() }
+            FilterIconButton(symbol: model.hideNoise ? "eye.slash.fill" : "eye.slash", on: model.hideNoise,
+                             help: model.hideNoise ? "Noisy domains are hidden (analytics, Apple…) — click to show them" : "Hide noisy domains (analytics, Apple…)") { model.hideNoise.toggle() }
             SearchField(text: $model.search)
             StatusFilterMenu(selection: $model.statusFilter)
         }
@@ -403,10 +418,100 @@ struct FilterBar: View {
     }
 }
 
+/// Round icon toggle in the filter bar (starred only, hide noise).
+struct FilterIconButton: View {
+    let symbol: String
+    let on: Bool
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+                .foregroundStyle(on ? Theme.gold : Color.secondary)
+                .frame(width: 26, height: 22)
+                .background(Capsule().fill(Color.primary.opacity(on ? 0.1 : 0.06)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+/// Star toggle and note marker in the first column of the list.
+struct StarCell: View {
+    let row: FlowRow
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Button { model.toggleStar([row.id]) } label: {
+                Image(systemName: row.starred ? "star.fill" : "star")
+                    .font(.system(size: 10))
+                    .foregroundStyle(row.starred ? Theme.gold : Color.secondary.opacity(0.35))
+            }
+            .buttonStyle(.plain)
+            .help(row.starred ? "Remove star" : "Star")
+            if !row.note.isEmpty {
+                Image(systemName: "note.text").font(.system(size: 10)).foregroundStyle(Theme.gold).help(row.note)
+            }
+        }
+    }
+}
+
+/// Text field of the note alert, prefilled with the current note.
+struct NoteAlertFields: View {
+    @Environment(AppModel.self) private var model
+    @UIState private var text = ""
+
+    var body: some View {
+        TextField("What to remember about this request", text: $text)
+            .onAppear { text = model.noteEditingID.flatMap { model.flows[$0]?.note } ?? "" }
+        Button("Save") {
+            if let id = model.noteEditingID { model.setNote(id, text) }
+            model.noteEditingID = nil
+        }
+        Button("Cancel", role: .cancel) { model.noteEditingID = nil }
+    }
+}
+
+/// Scenarios (rule groups marked as one) in the toolbar: one click switches a scenario on, the others off.
+struct ScenarioMenu: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let active = model.activeScenario
+        Menu {
+            if model.scenarios.isEmpty {
+                Text("No scenarios yet")
+                Text("In Rules, right-click a group → Use as Scenario")
+            } else {
+                Button { model.activateScenario(nil) } label: {
+                    if active == nil { Label("Off", systemImage: "checkmark") } else { Text("Off") }
+                }
+                Divider()
+                ForEach(model.scenarios) { g in
+                    Button { model.activateScenario(g.id) } label: {
+                        if g.id == active?.id { Label(g.name, systemImage: "checkmark") } else { Text(g.name) }
+                    }
+                }
+            }
+            Divider()
+            Button("Manage in Rules…") { openWindow(id: "rules") }
+        } label: {
+            Label(active.map { "Scenario: \($0.name)" } ?? "Scenario", systemImage: active == nil ? "theatermasks" : "theatermasks.fill")
+        }
+        .labelStyle(.titleAndIcon)
+        .help("Switch a set of mocks on in one click")
+    }
+}
+
 /// Always-open filter field in the filter bar (the toolbar search field folded into an icon whose
 /// close arrow did not work). ⌘F focuses it, Esc clears it.
 struct SearchField: View {
     @Binding var text: String
+    @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -418,6 +523,14 @@ struct SearchField: View {
                 .font(.system(size: 12))
                 .focused($focused)
                 .onExitCommand { text = ""; focused = false }
+            Button { model.searchBodies.toggle() } label: {
+                Text("Bodies").font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .foregroundStyle(model.searchBodies ? Color.black.opacity(0.85) : Color.secondary)
+                    .background(Capsule().fill(model.searchBodies ? AnyShapeStyle(Theme.goldGradient) : AnyShapeStyle(Color.primary.opacity(0.08))))
+            }
+            .buttonStyle(.plain)
+            .help(model.searchBodies ? "Searching request and response bodies too" : "Also search inside bodies (matches are highlighted)")
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -428,7 +541,7 @@ struct SearchField: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .frame(width: 240)
+        .frame(width: 290)
         .background(Capsule().fill(Color.primary.opacity(0.06)))
         .overlay(Capsule().strokeBorder(focused ? Theme.gold.opacity(0.6) : Color.clear, lineWidth: 1))
         .background {
@@ -804,6 +917,7 @@ struct SidebarView: View {
                 model.showToast("\(h.name) added to SSL Bypass")
             }
             Button("Copy") { model.copy(h.name) }
+            Button("Hide Domain") { model.hideDomain(h.name) }
         }
     }
 
@@ -885,9 +999,12 @@ struct FlowTable: View {
             } else {
                 Table(model.visibleRows, selection: $model.selection, sortOrder: $model.sortOrder) {
                     TableColumn("#", value: \.id) { r in
-                        Text("\(r.id)").foregroundStyle(.secondary).monospacedDigit()
+                        HStack(spacing: 4) {
+                            StarCell(row: r)
+                            Text("\(r.id)").foregroundStyle(.secondary).monospacedDigit()
+                        }
                     }
-                    .width(min: 34, ideal: 44, max: 70)
+                    .width(min: 58, ideal: 72, max: 100)
                     TableColumn("", value: \.statusCode) { r in StatusIcon(row: r) }
                         .width(22)
                     TableColumn("URL", value: \.url) { r in
@@ -995,6 +1112,39 @@ struct FlowContextMenu: View {
             Button("Edit & Send…") {
                 if ComposeState.shared.load(f) { openWindow(id: "compose") }
             }
+            Menu("Simulate") {
+                ForEach(AppModel.Simulation.allCases) { s in
+                    Button(s.title) { model.simulate(s, for: f) }
+                }
+                if model.isSimulating(f) {
+                    Divider()
+                    Button("Stop Simulating") { model.stopSimulating(f) }
+                }
+            }
+            Button("Mock Sequence (500, Then This Response)…") {
+                let rule = model.makeSequenceRule(from: f)
+                model.addRule(rule)
+                RulesState.shared.tool = RulesTool(kind: .mapLocal)
+                RulesState.shared.selectedRule = rule.id
+                openWindow(id: "rules")
+            }
+            Menu("Scenario") {
+                Button { model.activateScenario(nil) } label: {
+                    if model.activeScenario == nil { Label("Off", systemImage: "checkmark") } else { Text("Off") }
+                }
+                ForEach(model.scenarios) { g in
+                    Button { model.activateScenario(g.id) } label: {
+                        if g.id == model.activeScenario?.id { Label(g.name, systemImage: "checkmark") } else { Text(g.name) }
+                    }
+                }
+                Divider()
+                Menu("Mock This Response in") {
+                    ForEach(model.scenarios) { g in
+                        Button(g.name) { model.addMock(from: f, to: g.id) }
+                    }
+                    Button("New Scenario…") { model.addMock(from: f, to: model.newScenario()) }
+                }
+            }
             Button("Script for This Request…") { create(.script, f) }
             Button("Map Local (Mock Response)…") { create(.mapLocal, f) }
             Divider()
@@ -1007,6 +1157,15 @@ struct FlowContextMenu: View {
                 Button("Block") { create(.block, f) }
                 Button("Network Conditions") { create(.throttle, f) }
             }
+            Divider()
+            Button(flows.allSatisfy { $0.starred == true } ? "Remove Star" : "Star") { model.toggleStar(Set(flows.map(\.id))) }
+            Button((f.note ?? "").isEmpty ? "Add Note…" : "Edit Note…") { model.noteEditingID = f.id }
+            if flows.count == 2 {
+                Button("Compare") { model.comparePair = ComparePair(a: flows[0].id, b: flows[1].id) }
+            }
+            Button("Hide \(f.request.host)") { model.hideDomain(f.request.host) }
+            Button(model.searchBodies ? "Stop Searching Inside Bodies" : "Search Inside Bodies") { model.searchBodies.toggle() }
+            Divider()
             Button(model.pinnedHosts.contains(f.request.host) ? "Unpin Domain" : "Pin Domain") {
                 if model.pinnedHosts.contains(f.request.host) { model.pinnedHosts.removeAll { $0 == f.request.host } }
                 else { model.pinnedHosts.append(f.request.host) }
