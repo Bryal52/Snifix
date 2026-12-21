@@ -632,23 +632,12 @@ struct SidebarView: View {
         List(selection: $model.sidebar) {
             Section {
                 row("All Requests", "tray.full", model.rows.count).tag(SidebarItem.all)
-                if !model.pinnedHosts.isEmpty || !model.pinnedApps.isEmpty {
+                if !model.pinnedHosts.isEmpty {
                     row("Pinned", "pin.fill", nil).tag(SidebarItem.pinned)
                 }
             }
-            if !model.pinnedHosts.isEmpty || !model.pinnedApps.isEmpty {
+            if !model.pinnedHosts.isEmpty {
                 Section("Pinned") {
-                    ForEach(model.pinnedApps, id: \.self) { a in
-                        HStack {
-                            Label { Text(a).lineLimit(1) } icon: {
-                                AppIconView(app: a, path: model.rows.last(where: { $0.appName == a })?.appPath,
-                                            remote: model.rows.last(where: { $0.appName == a })?.isRemote ?? false)
-                            }
-                            Spacer()
-                        }
-                        .tag(SidebarItem.app(a))
-                            .contextMenu { Button("Unpin") { withAnimation { model.pinnedApps.removeAll { $0 == a } } } }
-                    }
                     ForEach(model.pinnedHosts, id: \.self) { h in
                         row(h, "globe", nil).tag(SidebarItem.host(h))
                             .contextMenu { Button("Unpin") { withAnimation { model.pinnedHosts.removeAll { $0 == h } } } }
@@ -662,22 +651,12 @@ struct SidebarView: View {
                     Text("No requests yet").font(.system(size: 11.5)).foregroundStyle(.tertiary)
                 }
                 ForEach(devices) { device in
+                    // Device → its domains. App names come from User-Agent and say little ("Dart" for every Flutter app)
                     DisclosureGroup(isExpanded: expanded(device.key)) {
-                        DisclosureGroup(isExpanded: expanded(device.key + "/apps")) {
-                            ForEach(device.apps) { app in appRow(device, app) }
-                        } label: {
-                            groupLabel("Apps", "square.grid.2x2", device.apps.count)
-                                .rowTap { toggle(device.key + "/apps") }
-                        }
-                        DisclosureGroup(isExpanded: expanded(device.key + "/hosts")) {
-                            ForEach(device.hosts) { h in hostRow(h, tag: .deviceHost(device.key, h.name)) }
-                        } label: {
-                            groupLabel("Domains", "globe", device.hosts.count)
-                                .rowTap { toggle(device.key + "/hosts") }
-                        }
+                        ForEach(device.hosts) { h in hostRow(h, tag: .deviceHost(device.key, h.name)) }
                     } label: {
                         deviceRow(device).tag(SidebarItem.device(device.key))
-                            .rowTap { activate(.device(device.key), expanding: device.key, also: device.key + "/apps") }
+                            .rowTap { activate(.device(device.key), expanding: device.key) }
                     }
                 }
             } header: {
@@ -921,13 +900,10 @@ struct FlowTable: View {
                         .help(r.errorText.isEmpty ? r.url : r.errorText)
                     }
                     .width(min: 200, ideal: 520)
-                    TableColumn("Client", value: \.appName) { r in
-                        HStack(spacing: 5) {
-                            AppIconView(app: r.appName, path: r.appPath, remote: r.isRemote, size: 14)
-                            Text(r.appName).lineLimit(1).foregroundStyle(.secondary)
-                        }
+                    TableColumn("Host", value: \.host) { r in
+                        Text(r.host).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     }
-                    .width(min: 60, ideal: 110)
+                    .width(min: 80, ideal: 160)
                     TableColumn("Method", value: \.method) { r in
                         Text(r.method).font(.system(size: 11, weight: .semibold, design: .rounded))
                             .foregroundStyle(Theme.methodColor(r.method))

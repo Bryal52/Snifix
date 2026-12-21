@@ -381,8 +381,11 @@ public final class ProxyEngine: @unchecked Sendable {
                 response = try await fetch(request)
             } catch {
                 let message = ProxyErrors.describe(error)
+                let page = ProxyErrors.page(message, request: request)
+                // The list shows 999 for it, with the reason in the details
+                recorder?.update { $0.response = page }
                 recorder?.fail(message)
-                return .respond(ProxyErrors.page(message, request: request), close: true)
+                return .respond(page, close: true)
             }
         }
         return await finish(response, request: request, doc: doc, recorder: recorder, flowID: flowID, madeHere: madeHere)
@@ -497,8 +500,11 @@ enum ProxyErrors {
         return "\(error)"
     }
 
+    /// Status 999 is Snifix's own: the server could not be reached, so this answer did not come from it.
+    static let unavailableStatus = 999
+
     static func page(_ message: String, request: RequestData) -> ResponseData {
-        ResponseData(statusCode: 502, reason: "Bad Gateway",
+        ResponseData(statusCode: unavailableStatus, reason: "Server Unavailable",
                      headers: [HTTPHeader("Content-Type", "text/plain; charset=utf-8"), HTTPHeader("X-Snifix-Error", "1")],
                      body: Data("Snifix: \(message)\n\(request.url)\n".utf8))
     }

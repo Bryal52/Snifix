@@ -407,9 +407,9 @@ check("A locked key is an error, not a new CA", (try? CertificateAuthority(direc
 
 // Servers addressed by IP: the certificate must be issued for that IP
 (out, code) = curl(["-o", "/dev/null", "-w", "%{http_code}", "https://1.1.1.1/"])
-check("IP with a matching certificate works", code == 0 && !out.hasSuffix("502"), out)
+check("IP with a matching certificate works", code == 0 && !out.contains(" 999 "), out)
 (out, code) = curl(["https://\(resolve("www.google.com"))/"])
-check("IP with someone else's certificate is refused", out.contains("502") && out.contains("failed verification"), String(out.prefix(300)))
+check("IP with someone else's certificate is refused", out.contains(" 999 ") && out.contains("failed verification"), String(out.prefix(300)))
 
 // A connection that never sends a request is closed (slowloris)
 func secondsUntilClosed() -> Double {
@@ -436,7 +436,16 @@ check("Host names are validated", ProxyLimitsForTest.isValidHost("api.example.co
       && !ProxyLimitsForTest.isValidHost(String(repeating: "a", count: 300)))
 
 (out, code) = curl(["https://tls-v1-0.badssl.com:1010/"])
-check("Servers with only TLS 1.0 are refused", out.contains("502"), String(out.prefix(200)))
+check("Servers with only TLS 1.0 are refused", out.contains(" 999 "), String(out.prefix(200)))
+
+// A server that cannot be reached gets Snifix's own status 999, and the list shows it as an error
+(out, _) = curl(["https://no-such-host.snifix-test.invalid/"])
+check("Unreachable server: the app gets 999", out.contains(" 999 ") && out.contains("Snifix:"), String(out.prefix(200)))
+Thread.sleep(forTimeInterval: 0.3)
+let unreachable = sink.lock.withLock { sink.flows.values.first { $0.request.host == "no-such-host.snifix-test.invalid" } }
+check("Unreachable server: the flow is an error with status 999",
+      unreachable?.response?.statusCode == 999 && { if case .failed = unreachable?.state { return true }; return false }(),
+      "\(unreachable?.state as Any) \(unreachable?.response?.statusCode as Any)")
 
 let harFlows = sink.lock.withLock { Array(sink.flows.values) }
 // HAR leaves out CONNECT tunnels, so the check needs an ordinary request

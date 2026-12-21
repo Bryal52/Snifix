@@ -62,7 +62,7 @@ struct FlowRow: Identifiable, Hashable {
         errorText = ""
         isFailed = false; isPaused = false; isTunnel = false; isActive = false
         switch f.state {
-        case .failed(let m): isFailed = true; errorText = m; statusText = "Error"
+        case .failed(let m): isFailed = true; errorText = m; statusText = statusCode == 999 ? "999" : "Error"
         case .paused: isPaused = true; statusText = "Paused"
         case .tunnel: isTunnel = true; statusText = f.completedAt == nil ? "Tunnel" : "Tunnel closed"
         case .active: isActive = true; statusText = f.isWebSocket && f.response != nil ? "WebSocket" : "…"
