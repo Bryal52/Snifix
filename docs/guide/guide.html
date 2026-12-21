@@ -104,22 +104,27 @@
   <h3>На Mac</h3>
   <ol class="steps">
     <li>Откройте Snifix. Вверху меню выберите <span class="path">Certificate → Install on This Mac…</span> и введите пароль Mac.</li>
-    <li>Нажмите кнопку <span class="btn">Mac: Off</span> на панели сверху. Она станет жёлтой — <span class="btn">Mac: On</span>: теперь трафик Mac тоже виден в Snifix. Для работы только с iPhone этот шаг можно пропустить.</li>
+    <li>Трафик самого Mac Snifix по умолчанию не записывает — он сделан для телефонов. Если нужен и Mac: <span class="path">Settings → Proxy → Capture this Mac's traffic</span>, затем кнопка <span class="btn">Mac: Off</span> на панели сверху станет <span class="btn">Mac: On</span>. Для работы только с iPhone этот шаг пропустите.</li>
   </ol>
 
   <h3>На iPhone</h3>
-  <p>Нажмите <span class="btn">Devices</span> на панели сверху и выберите вкладку <b>iPhone</b>. Там те же шаги и ваш личный адрес:</p>
-  <figure style="width: 46%;">
-    <img src="img/devices.png" alt="">
-  </figure>
-  <ol class="steps">
-    <li>iPhone и Mac подключены к <b>одной и той же Wi-Fi сети</b>.</li>
-    <li>На iPhone: <span class="path">Настройки → Wi-Fi → (i) у вашей сети → Прокси → Авто</span>. В поле URL вставьте адрес из окна Devices (кнопка копирования справа от адреса).</li>
-    <li>Откройте камеру и наведите на QR-код в окне Devices, нажмите на ссылку и скачайте сертификат. Или откройте в Safari адрес <code>http://snifix.cert</code>.</li>
-    <li><span class="path">Настройки → Основные → VPN и управление устройством → Snifix CA → Установить</span>.</li>
-    <li><span class="path">Настройки → Основные → Об этом устройстве → Доверие сертификатам</span> → включите <b>Snifix CA</b>.</li>
-  </ol>
+  <p>Нажмите <span class="btn">Devices</span> на панели сверху → <span class="btn">+ Add Device</span> и выберите вкладку <b>iPhone</b>. Там те же шаги и ваш личный адрес.</p>
+  <div class="row">
+    <div class="grow">
+      <ol class="steps">
+        <li>iPhone и Mac подключены к <b>одной и той же Wi-Fi сети</b>.</li>
+        <li>На iPhone: <span class="path">Настройки → Wi-Fi → (i) у вашей сети → Прокси → Авто</span>. В поле URL вставьте адрес из окна Devices (кнопка копирования справа от адреса).</li>
+        <li>Откройте камеру и наведите на QR-код в окне Devices, нажмите на ссылку и скачайте сертификат. Или откройте в Safari адрес <code>http://snifix.cert</code>.</li>
+        <li><span class="path">Настройки → Основные → VPN и управление устройством → Snifix CA → Установить</span>.</li>
+        <li><span class="path">Настройки → Основные → Об этом устройстве → Доверие сертификатам</span> → включите <b>Snifix CA</b>.</li>
+      </ol>
+    </div>
+    <figure style="width: 44%; margin: 4px 0 0;">
+      <img src="img/devices.png" alt="">
+    </figure>
+  </div>
   <div class="tip"><b>Важно про шаг 5</b>Без него Snifix видит только адреса, но не содержимое запросов. Надпись «Не проверено» у профиля на шаге 4 — это нормально.</div>
+  <div class="tip"><b>Разрешить устройство</b>Когда iPhone впервые пойдёт через Snifix, на Mac появится окно <b>Allow this device?</b> — нажмите <span class="btn">Allow</span>. Так чужие устройства в вашей Wi-Fi сети не пользуются Snifix. Разрешение — на 30 дней.</div>
   <div class="tip"><b>Кабель не нужен</b>iPhone работает с Snifix по Wi-Fi. Пока Snifix запущен, запросы видны; закрыли Snifix или выключили Mac — iPhone сам ходит в интернет напрямую. В окне Devices → <b>When to Capture</b> можно выбрать вариант «только пока iPhone подключён кабелем». Android подключается так же по Wi-Fi или по USB — инструкции во вкладке <b>Android</b>.</div>
 </section>
 
@@ -127,30 +132,32 @@
   <div class="kicker">Шаг 2</div>
   <h2>Главное окно</h2>
   <p class="intro">Каждая строка — один запрос: что приложение отправило и что ответил сервер.</p>
-  <figure>
+  <figure style="width: 94%;">
     <img src="img/main.png" alt="">
-    <span class="mark" style="left: 9.5%; top: 14.6%">1</span>
-    <span class="mark" style="left: 40.6%; top: 55%">2</span>
-    <span class="mark" style="left: 51%; top: 39%">3</span>
-    <span class="mark" style="left: 28.4%; top: 86%">4</span>
-    <span class="mark" style="left: 92%; top: 85%">5</span>
-    <span class="mark" style="left: 48.6%; top: 3%">6</span>
+    <span class="mark" style="left: 10.2%; top: 14.6%">1</span>
+    <span class="mark" style="left: 22.1%; top: 30.5%">2</span>
+    <span class="mark" style="left: 53.8%; top: 36%">3</span>
+    <span class="mark" style="left: 36.6%; top: 75.6%">4</span>
+    <span class="mark" style="left: 69.6%; top: 75.4%">5</span>
+    <span class="mark" style="left: 67.2%; top: 2.9%">6</span>
+    <span class="mark" style="left: 61.5%; top: 8.6%">7</span>
+    <span class="mark" style="left: 26.8%; top: 96.7%">8</span>
   </figure>
   <div class="legend">
-    <div><span class="n">1</span><span><b>Устройства.</b> Нажмите на устройство — увидите только его запросы. Внутри: приложения и домены. Правый клик — переименовать, сменить иконку, закрепить.</span></div>
-    <div><span class="n">4</span><span><b>Request</b> — что отправило приложение: заголовки, параметры, тело.</span></div>
+    <div><span class="n">1</span><span><b>Устройства.</b> Нажмите на устройство — увидите только его запросы. Внутри — домены, куда оно ходит. Правый клик — переименовать, закрепить.</span></div>
+    <div><span class="n">4</span><span><b>Request</b> — что отправило приложение. Кнопки справа: копия для Jira, открыть в Postix, повторить.</span></div>
     <div><span class="n">2</span><span><b>Список запросов.</b> Зелёная точка — успешно, оранжевая — ошибка 4xx, красная — 5xx или сбой, замок — запрос не расшифрован.</span></div>
     <div><span class="n">5</span><span><b>Response</b> — что ответил сервер. Вкладка <b>JSON</b> показывает ответ деревом.</span></div>
     <div><span class="n">3</span><span><b>Жёлтая метка</b> — к запросу применилось правило (например, Map Local). Видно, какое именно.</span></div>
-    <div></div>
+    <div><span class="n">7</span><span><b>Фильтры:</b> звёздочка — только отмеченные, треугольник — подсветить ответы с ошибкой, глаз — скрыть шумные домены. <b>Bodies</b> — искать и внутри тел.</span></div>
   </div>
   <div class="legend one" style="margin-top:2px">
-    <div><span class="n">6</span><span><b>Кнопки сверху, слева направо:</b> <span class="btn">Mac: On/Off</span> — показывать ли запросы самого Mac (жёлтая — включено) · <span class="btn">Compose</span> — новый запрос вручную · <span class="btn">Rules</span> — все правила: Map Local, Map Remote, Rewrite и другие · <span class="btn">Scripting</span> — скрипты · <span class="btn">Breakpoints</span> — остановленные запросы · <span class="btn">Devices</span> — подключение iPhone и Android.</span></div>
+    <div><span class="n">6</span><span><b>Кнопки сверху, слева направо:</b> <span class="btn">Mac: On/Off</span> — трафик самого Mac (если включён в настройках) · <span class="btn">Scenario</span> — набор правил одной кнопкой · <span class="btn">Rules</span> — все правила, в том числе Breakpoints и Scripting · <span class="btn">Devices</span> — подключённые устройства и <span class="btn">+ Add Device</span>.</span></div>
+    <div><span class="n">8</span><span><b>Внизу:</b> адрес Mac (клик копирует), жучок — сообщить об ошибке в Snifix, <span class="btn">Donate</span>.</span></div>
   </div>
   <h3>Полезно знать</h3>
-  <p><b>Двойной клик</b> по запросу открывает окно <span class="btn">Edit &amp; Send</span> (шаг 4). <b>Правый клик</b> по запросу — копировать URL или cURL, повторить запрос, создать правило.</p>
-  <p>Фильтры над списком: <span class="btn">JSON</span>, <span class="btn">Errors</span> и другие, справа — фильтр по коду ответа <span class="btn">Any Status</span>. Поиск — значок лупы в правом верхнем углу.</p>
-  <p><span class="btn">Recording</span> слева вверху ставит запись на паузу, корзина рядом очищает список.</p>
+  <p><b>Двойной клик</b> по запросу — окно <span class="btn">Edit &amp; Send</span> (шаг 4). <b>Правый клик</b> — почти всё остальное: копирование, <span class="path">Simulate</span> (401, 500, медленно, обрыв), моки, сценарии, звёздочка и заметка, <span class="path">Compare</span> для двух запросов.</p>
+  <p>Поиск — ⌘F, новый запрос — ⌘N. <span class="btn">Recording</span> ставит запись на паузу, корзина очищает список. Код <b>999</b> — сервер недоступен, ответ дал сам Snifix.</p>
 </section>
 
 <section>
@@ -169,26 +176,27 @@
       </ol>
     </div>
     <div class="menu">
-      <div>Copy URL</div><div>Copy as cURL</div><div>Copy Response Body</div>
+      <div>Copy URL</div><div>Copy as cURL</div><div>Copy for Jira</div>
       <div class="sep"></div>
-      <div>Repeat</div><div>Edit &amp; Send…</div><div>Script for This Request…</div>
+      <div>Repeat</div><div>Edit &amp; Send…</div><div>Simulate ▸</div>
+      <div>Script for This Request…</div>
       <div class="on">Map Local (Mock Response)…</div>
       <div class="sep"></div>
-      <div>Create Rule ▸</div><div class="dim">Pin Domain</div>
+      <div>Create Rule ▸</div>
     </div>
   </div>
 
-  <figure style="width: 66%;">
+  <figure style="width: 60%;">
     <img src="img/maplocal-crop.png" alt="">
-    <span class="mark" style="left: 43.4%; top: 13%">1</span>
-    <span class="mark" style="left: 22.8%; top: 19.4%">2</span>
-    <span class="mark" style="left: 38.2%; top: 27.9%">3</span>
-    <span class="mark" style="left: 94.2%; top: 26.6%">4</span>
-    <span class="mark" style="left: 50.8%; top: 37.6%">5</span>
-    <span class="mark" style="left: 75.6%; top: 58.1%">6</span>
-    <span class="mark" style="left: 79.6%; top: 64%">7</span>
-    <span class="mark" style="left: 86%; top: 90%">8</span>
-    <span class="mark" style="left: 80.4%; top: 17%">9</span>
+    <span class="mark" style="left: 46.8%; top: 6%">1</span>
+    <span class="mark" style="left: 18.2%; top: 19.6%">2</span>
+    <span class="mark" style="left: 2.5%; top: 28%">3</span>
+    <span class="mark" style="left: 93%; top: 26.7%">4</span>
+    <span class="mark" style="left: 51.6%; top: 36.7%">5</span>
+    <span class="mark" style="left: 72.6%; top: 58.1%">6</span>
+    <span class="mark" style="left: 79%; top: 63.8%">7</span>
+    <span class="mark" style="left: 60.3%; top: 82%">8</span>
+    <span class="mark" style="left: 81%; top: 17%">9</span>
   </figure>
   <div class="legend">
     <div><span class="n">1</span><span><span class="btn">+</span> — новое правило. Стрелка рядом: новая группа, импорт и экспорт правил.</span></div>
@@ -201,7 +209,7 @@
     <div><span class="n">9</span><span><span class="btn">Enabled</span> — тот же переключатель, что и в списке.</span></div>
     <div><span class="n">5</span><span><b>Methods</b> — только GET, только POST или <b>Any</b> (любой).</span></div>
   </div>
-  <div class="tip"><b>Много моков</b>Сделайте отдельные правила для разных сценариев («VIP клиент», «Ошибка 500», «Пустой список») и сложите их в группу. Включайте одно — остальные выключены. Если в списке под адресом написано <i>Matches 1 recorded request</i>, адрес указан правильно.</div>
+  <div class="tip"><b>Много моков</b>Сложите правила для разных случаев («VIP клиент», «Ошибка 500») в группу. <i>Matches 1 recorded request</i> в карточке значит, что адрес верный. Правый клик по группе → <span class="path">Use as Scenario</span> — и она включается кнопкой <span class="btn">Scenario</span> сверху.</div>
 </section>
 
 <section>
@@ -210,13 +218,13 @@
   <p class="intro">Откройте двойным кликом любой запрос из списка. Слева — запрос, справа — ответ сервера. Менять можно оба.</p>
   <figure style="width: 88%;">
     <img src="img/compose.png" alt="">
-    <span class="mark" style="left: 47%; top: 11.4%">1</span>
-    <span class="mark" style="left: 30%; top: 40%">2</span>
-    <span class="mark" style="left: 36%; top: 95.8%">3</span>
-    <span class="mark" style="left: 63.6%; top: 12%">4</span>
-    <span class="mark" style="left: 80%; top: 40%">5</span>
-    <span class="mark" style="left: 69.5%; top: 7.4%">6</span>
-    <span class="mark" style="left: 82.6%; top: 95.8%">7</span>
+    <span class="mark" style="left: 43.2%; top: 11.4%">1</span>
+    <span class="mark" style="left: 13.6%; top: 16.6%">2</span>
+    <span class="mark" style="left: 36.4%; top: 95.9%">3</span>
+    <span class="mark" style="left: 64.2%; top: 12.1%">4</span>
+    <span class="mark" style="left: 77.3%; top: 22.1%">5</span>
+    <span class="mark" style="left: 69.2%; top: 7.4%">6</span>
+    <span class="mark" style="left: 82.7%; top: 95.9%">7</span>
   </figure>
   <div class="legend">
     <div><span class="n">1</span><span>Метод и адрес запроса — можно поменять.</span></div>
@@ -233,11 +241,11 @@
   <ol class="steps">
     <li>Двойной клик по запросу (например, перевод денег).</li>
     <li>Справа поменяйте ответ: например, напишите ошибку «Недостаточно средств» или поставьте <b>Status</b> 500.</li>
-    <li>Нажмите <span class="btn">Mock This Response</span>. Внизу появится подсказка «The app now receives this response».</li>
+    <li>Нажмите <span class="btn">Mock This Response</span>. Внизу появится подсказка «The app now receives this response», а на месте кнопки — «Mock on · edits are saved»: дальнейшие правки ответа в этом окне сохраняются в правило сами.</li>
     <li>Повторите действие в приложении на iPhone — оно получит ваш ответ.</li>
     <li>Чтобы вернуть настоящий сервер, нажмите <span class="btn">Stop Mocking</span>. Кнопка <span class="btn">Restore Server Response</span> возвращает исходный текст ответа в окне.</li>
   </ol>
-  <div class="tip"><b>Как это устроено</b><span class="btn">Mock This Response</span> создаёт обычное правило Map Local. Его можно найти и поправить позже в <span class="btn">Rules</span> → Map Local.</div>
+  <div class="tip"><b>Как это устроено</b><span class="btn">Mock This Response</span> создаёт обычное правило Map Local. Тот же ответ второй раз не сохраняется, а изменённый сохраняется новой версией с номером: «(2)», «(3)». Работает последняя, прежние выключены. Все они — в <span class="btn">Rules</span> → Map Local. Нет ответа? Кнопка <span class="btn">Write a Response</span> создаст пустой.</div>
 </section>
 
 <section>
@@ -246,15 +254,15 @@
   <p class="intro">Когда нужно не заменить ответ целиком, а поменять одно поле, добавить заголовок или сделать что-то по условию. Скрипт пишется на JavaScript и срабатывает сам на каждый подходящий запрос.</p>
   <figure style="width: 88%;">
     <img src="img/script.png" alt="">
-    <span class="mark" style="left: 13%; top: 29%">1</span>
-    <span class="mark" style="left: 53.3%; top: 10.4%">2</span>
-    <span class="mark" style="left: 95.2%; top: 21.3%">3</span>
-    <span class="mark" style="left: 92%; top: 61%">4</span>
-    <span class="mark" style="left: 92%; top: 82.5%">5</span>
-    <span class="mark" style="left: 62.3%; top: 37.4%">6</span>
+    <span class="mark" style="left: 11.4%; top: 29%">1</span>
+    <span class="mark" style="left: 54.8%; top: 8.6%">2</span>
+    <span class="mark" style="left: 93.2%; top: 21.4%">3</span>
+    <span class="mark" style="left: 94.6%; top: 57.1%">4</span>
+    <span class="mark" style="left: 94.6%; top: 71.4%">5</span>
+    <span class="mark" style="left: 61.4%; top: 37.5%">6</span>
   </figure>
   <div class="legend">
-    <div><span class="n">1</span><span><b>Scripting</b> в окне правил (кнопка <span class="btn">Scripting</span> наверху).</span></div>
+    <div><span class="n">1</span><span><b>Scripting</b> — раздел в окне <span class="btn">Rules</span>, слева в списке.</span></div>
     <div><span class="n">4</span><span><code>onRequest</code> — меняет запрос до отправки на сервер.</span></div>
     <div><span class="n">2</span><span><span class="btn">+</span> — новый скрипт. Или правый клик по запросу → <span class="path">Script for This Request…</span></span></div>
     <div><span class="n">5</span><span><code>onResponse</code> — меняет ответ до того, как его получит приложение.</span></div>
@@ -308,7 +316,7 @@
     <tr><td>С iPhone не приходит ни одного запроса</td><td>Проверьте, что iPhone и Mac в одной Wi-Fi сети, а в настройках Wi-Fi iPhone прокси стоит «Авто» с адресом из окна Devices. Если адрес по имени Mac не подключается, возьмите адрес по IP — он написан там же под ним. В Devices → When to Capture должно быть выбрано <b>Always</b> (или подключите кабель, если выбран режим USB).</td></tr>
     <tr><td>Жёлтая плашка «does not trust the Snifix certificate»</td><td>На iPhone не включено <span class="path">Доверие сертификатам → Snifix CA</span> (шаг 1, пункт 5). Включите и нажмите в плашке <span class="btn">Retry</span>.</td></tr>
     <tr><td>Запрос показан как <b>Tunnel without decryption</b></td><td>Содержимое этого запроса не расшифровано. Так всегда бывает с сервисами Apple — это нормально. Если так с вашим приложением, а у Safari запросы видны, значит в приложении стоит защита от перехвата (пиннинг). Нужна тестовая сборка без неё — попросите разработчиков.</td></tr>
-    <tr><td>Правило Map Local не срабатывает</td><td>Проверьте, что включены и правило, и его группа, адрес совпадает (под адресом должно быть <i>Matches … recorded request</i>) и выбран правильный метод. Обновите экран в приложении.</td></tr>
+    <tr><td>Правило Map Local не срабатывает</td><td>Проверьте, что включены и правило, и его группа, адрес совпадает (в карточке правила должно быть <i>Matches … recorded request</i>) и выбран правильный метод. Обновите экран в приложении.</td></tr>
     <tr><td>Нужно вернуть всё как было</td><td>Выключите правила или нажмите <span class="btn">Stop Mocking</span>. Если закрыть Snifix, iPhone и Mac сразу ходят в интернет напрямую.</td></tr>
     <tr><td>Пропал интернет на Android после отключения кабеля</td><td>Подключите кабель обратно и нажмите в Devices → Android <span class="btn">Disconnect</span>. В следующий раз нажимайте его до того, как вынуть кабель.</td></tr>
   </table>
