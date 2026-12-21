@@ -67,6 +67,9 @@ response, `MapLocalAction.next` + `afterLast`, counter in `ProxyEngine.mockRespo
 (`FlowData.starred/note`, kept through engine updates in `drain()`), Compare (2 selected → `CompareView`/`FlowDiff`),
 Hide domain (`noiseHosts`/`hideNoise` in UserDefaults, list in Settings → List), Search Inside Bodies (`searchBodies`,
 `bodyTextCache`, `CodeView(highlight:)`). Filter bar: starred-only and hide-noise toggles, "Bodies" chip in search.
+Copy for Jira (`JiraReport.text`, masking `Masking.mask` behind the `maskInJira` flag, Settings → List), Open in Postix
+(`postix://curl?c=<base64url curl>` — Postix opens a tab, never sends; falls back to copying cURL), Check Responses
+(`ResponseCheck.problem`, `checkResponses` toggle, orange mark + banner) — core in `SnifixCore/TesterTools.swift`.
 Every new feature must also be reachable from the right-click menu (user rule).
 
 ## Layout (Windows, `windows/Snifix.Windows`)

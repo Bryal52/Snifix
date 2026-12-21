@@ -312,6 +312,15 @@ final class AppModel {
     ]
     /// Decoded, lowercased bodies for body search, built on first use.
     private var bodyTextCache: [Int: String] = [:]
+    /// Check Responses: flag requests whose answer looks wrong (error fields, 4xx/5xx/999, broken JSON).
+    var checkResponses = UserDefaults.standard.bool(forKey: "checkResponses") {
+        didSet { UserDefaults.standard.set(checkResponses, forKey: "checkResponses") }
+    }
+    private var problemCache: [Int: String?] = [:]
+    /// Feature flag: Copy for Jira hides card numbers and phones (on unless switched off in Settings).
+    var maskInJira = UserDefaults.standard.object(forKey: "maskInJira") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(maskInJira, forKey: "maskInJira") }
+    }
     var category: CategoryFilter = .all { didSet { refreshVisible() } }
     var statusFilter: StatusFilter = .all { didSet { refreshVisible() } }
     var sidebar: SidebarItem? = .all { didSet { refreshVisible() } }
@@ -542,6 +551,7 @@ final class AppModel {
 
     private func store(_ f: FlowData) {
         bodyTextCache[f.id] = nil
+        problemCache[f.id] = nil
         let size = f.request.body.count + (f.response?.body.count ?? 0) + f.webSocketMessages.reduce(0) { $0 + $1.payload.count }
         storedBodyBytes += size - (bodyBytes.updateValue(size, forKey: f.id) ?? 0)
         flows[f.id] = f
@@ -549,6 +559,7 @@ final class AppModel {
 
     private func forget(_ id: Int) {
         bodyTextCache[id] = nil
+        problemCache[id] = nil
         flows.removeValue(forKey: id)
         storedBodyBytes -= bodyBytes.removeValue(forKey: id) ?? 0
     }
@@ -711,6 +722,7 @@ final class AppModel {
         rowIndex.removeAll()
         flows.removeAll()
         bodyTextCache.removeAll()
+        problemCache.removeAll()
         bodyBytes.removeAll()
         storedBodyBytes = 0
         selection.removeAll()
@@ -745,6 +757,35 @@ final class AppModel {
         if !noiseHosts.contains(host) { noiseHosts.append(host) }
         hideNoise = true
         showToast("\(host) is hidden · Settings → List to bring it back", symbol: "eye.slash.fill")
+    }
+
+    /// Why this response looks wrong, if it does (cached until the flow changes).
+    func problem(_ id: Int) -> String? {
+        if let cached = problemCache[id] { return cached }
+        let found = flows[id].flatMap(ResponseCheck.problem)
+        problemCache[id] = found
+        return found
+    }
+
+    // MARK: - Jira and Postix
+
+    func copyForJira(_ flow: FlowData) {
+        copy(JiraReport.text(flow, mask: maskInJira),
+             note: maskInJira ? "Copied for Jira · cards and phones masked" : "Copied for Jira")
+    }
+
+    /// Opens the request as a new Postix tab (postix://curl link); Postix does not send it by itself.
+    func openInPostix(_ flow: FlowData) {
+        let curl = Export.curl(flow.request)
+        let encoded = Data(curl.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.umid.postix") != nil,
+              encoded.count < 2_000_000, let url = URL(string: "postix://curl?c=" + encoded) else {
+            copy(curl, note: "Postix isn't installed — cURL copied")
+            return
+        }
+        NSWorkspace.shared.open(url)
+        showToast("Opened in Postix — press Send there", symbol: "paperplane.fill")
     }
 
     // MARK: - Stars and notes

@@ -408,6 +408,8 @@ struct FilterBar: View {
             Spacer(minLength: 6)
             FilterIconButton(symbol: model.starredOnly ? "star.fill" : "star", on: model.starredOnly,
                              help: model.starredOnly ? "Show all requests" : "Show starred requests only") { model.starredOnly.toggle() }
+            FilterIconButton(symbol: model.checkResponses ? "exclamationmark.triangle.fill" : "exclamationmark.triangle", on: model.checkResponses,
+                             help: model.checkResponses ? "Responses that look wrong are marked — click to stop" : "Check responses: mark errors, 4xx/5xx and broken JSON") { model.checkResponses.toggle() }
             FilterIconButton(symbol: model.hideNoise ? "eye.slash.fill" : "eye.slash", on: model.hideNoise,
                              help: model.hideNoise ? "Noisy domains are hidden (analytics, Apple…) — click to show them" : "Hide noisy domains (analytics, Apple…)") { model.hideNoise.toggle() }
             SearchField(text: $model.search)
@@ -454,6 +456,9 @@ struct StarCell: View {
             .help(row.starred ? "Remove star" : "Star")
             if !row.note.isEmpty {
                 Image(systemName: "note.text").font(.system(size: 10)).foregroundStyle(Theme.gold).help(row.note)
+            }
+            if model.checkResponses, let problem = model.problem(row.id) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(.orange).help(problem)
             }
         }
     }
@@ -1102,6 +1107,8 @@ struct FlowContextMenu: View {
         if let f = flows.first {
             Button("Copy URL") { model.copy(flows.map(\.request.url).joined(separator: "\n")) }
             Button("Copy as cURL") { model.copy(Export.curl(f.request), note: "cURL copied") }
+            Button("Copy for Jira") { model.copyForJira(f) }
+            Button("Open in Postix") { model.openInPostix(f) }
             if let res = f.response {
                 Button("Copy Response Body") {
                     model.copy(String(decoding: BodyCodec.decoded(res.body, headers: res.headers), as: UTF8.self))
@@ -1165,6 +1172,7 @@ struct FlowContextMenu: View {
             }
             Button("Hide \(f.request.host)") { model.hideDomain(f.request.host) }
             Button(model.searchBodies ? "Stop Searching Inside Bodies" : "Search Inside Bodies") { model.searchBodies.toggle() }
+            Button(model.checkResponses ? "Stop Checking Responses" : "Check Responses") { model.checkResponses.toggle() }
             Divider()
             Button(model.pinnedHosts.contains(f.request.host) ? "Unpin Domain" : "Pin Domain") {
                 if model.pinnedHosts.contains(f.request.host) { model.pinnedHosts.removeAll { $0 == f.request.host } }

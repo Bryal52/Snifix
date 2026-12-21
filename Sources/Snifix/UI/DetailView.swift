@@ -9,6 +9,15 @@ struct DetailView: View {
         Group {
             if let flow = model.focusedFlow {
                 VStack(spacing: 0) {
+                    if model.checkResponses, let problem = model.problem(flow.id) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text(problem).font(.system(size: 12)).textSelection(.enabled)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.orange.opacity(0.10))
+                    }
                     if let note = flow.note, !note.isEmpty {
                         HStack(spacing: 8) {
                             Image(systemName: "note.text").foregroundStyle(Theme.gold)
@@ -73,6 +82,10 @@ struct RequestPane: View {
         let r = flow.request
         VStack(alignment: .leading, spacing: 8) {
             PaneHeader(title: "REQUEST", subtitle: "\(r.method) \(r.path)", color: Theme.methodColor(r.method)) {
+                Button { model.copyForJira(flow) } label: { Image(systemName: "list.clipboard") }
+                    .buttonStyle(.borderless).help("Copy for Jira")
+                Button { model.openInPostix(flow) } label: { Image(systemName: "paperplane") }
+                    .buttonStyle(.borderless).help("Open in Postix")
                 Button { model.repeatRequest([flow]) } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless).help("Repeat")
             }

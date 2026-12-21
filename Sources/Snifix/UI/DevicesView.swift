@@ -380,6 +380,7 @@ struct SettingsView: View {
                     ForEach([256, 512, 1024, 2048, 4096], id: \.self) { Text($0 < 1024 ? "\($0) MB" : "\($0 / 1024) GB").tag($0) }
                 }
                 Text("Above this, the oldest requests keep their headers but lose their bodies.").font(.caption).foregroundStyle(.secondary)
+                Toggle("Mask card numbers and phones in Copy for Jira", isOn: Binding(get: { model.maskInJira }, set: { model.maskInJira = $0 }))
                 Toggle("Hide noisy domains", isOn: Binding(get: { model.hideNoise }, set: { model.hideNoise = $0 }))
                 TextEditor(text: Binding(get: { model.noiseHosts.joined(separator: "\n") },
                                          set: { model.noiseHosts = $0.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) } }))

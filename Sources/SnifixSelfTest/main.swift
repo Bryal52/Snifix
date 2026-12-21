@@ -400,6 +400,33 @@ check("Bug report: title, bug label and body are filled",
       issueText.hasPrefix(BugReport.newIssue) && issueText.contains("labels=bug") && issueText.contains("title=")
       && (issue.query?.removingPercentEncoding ?? "").contains("Snifix test"), String(issueText.prefix(300)))
 
+// Copy for Jira: card numbers and phones are masked, tokens removed
+let masked = Masking.mask(#"{"card":"4916 9903 0007 3175","pan":"5321540013050170","phone":"+998 90 123 45 67","phoneNumber":"998901234567","amount":"1500000","date":"2026-12-21"}"#)
+check("Masking: cards keep only the first and last 4 digits",
+      masked.contains("4916 **** **** 3175") && masked.contains("5321********0170"), masked)
+check("Masking: phones keep only the code and last 2 digits",
+      masked.contains("+998 ** *** ** 67") && masked.contains("998*******67"), masked)
+check("Masking: amounts and dates stay", masked.contains("1500000") && masked.contains("2026-12-21"), masked)
+var jiraFlow = sink.lock.withLock { Array(sink.flows.values) }.first { $0.request.method != "CONNECT" }!
+jiraFlow.request.headers.append(HTTPHeader("Authorization", "Bearer jira-secret"))
+let jira = JiraReport.text(jiraFlow, mask: true)
+check("Copy for Jira: request, status and no token",
+      jira.contains("*Request:*") && jira.contains("{noformat}") && !jira.contains("jira-secret"), String(jira.prefix(300)))
+
+// Check Responses: errors inside 200 answers are found
+func probe(_ status: Int, _ body: String, type: String = "application/json") -> String? {
+    var f = jiraFlow
+    f.state = .completed
+    f.response = ResponseData(statusCode: status, headers: [HTTPHeader("Content-Type", type)], body: Data(body.utf8))
+    return ResponseCheck.problem(f)
+}
+check("Check Responses: error field, success false, bad JSON and 5xx are flagged",
+      probe(200, #"{"error":"Card blocked"}"#) != nil && probe(200, #"{"data":{"success":false}}"#) != nil
+      && probe(200, "<html>oops</html>") != nil && probe(503, "{}") != nil,
+      "\(String(describing: probe(200, #"{"error":"Card blocked"}"#)))")
+check("Check Responses: a normal answer is not flagged",
+      probe(200, #"{"balance":100,"error":null,"errors":[]}"#) == nil && probe(200, "<html></html>", type: "text/html") == nil)
+
 // Encryption
 let sealedSession = try PasswordSeal.seal(Data("tokens".utf8), password: "qwerty")
 check("Session encrypted", PasswordSeal.isSealed(sealedSession) && !String(decoding: sealedSession, as: UTF8.self).contains("tokens"))
