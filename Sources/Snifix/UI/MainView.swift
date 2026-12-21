@@ -390,7 +390,6 @@ struct MacProxyButton: View {
         .disabled(model.systemProxySwitching)
         .onHover { hover = $0 }
         .animation(.spring(response: 0.35, dampingFraction: 0.75), value: on)
-        .animation(.easeOut(duration: 0.15), value: hover)
         .help(on ? "Mac traffic goes through Snifix — click to turn off (⇧⌘P)" : "Mac traffic goes direct — click to capture it (⇧⌘P)")
     }
 }
@@ -401,10 +400,8 @@ struct FilterBar: View {
     var body: some View {
         @Bindable var model = model
         HStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                GoldSegments(items: CategoryFilter.allCases, selection: $model.category) { $0.rawValue }
-                    .padding(.vertical, 1)
-            }
+            CategoryStrip(selection: $model.category)
+                .layoutPriority(1)
             Spacer(minLength: 6)
             FilterIconButton(symbol: model.starredOnly ? "star.fill" : "star", on: model.starredOnly,
                              help: model.starredOnly ? "Show all requests" : "Show starred requests only") { model.starredOnly.toggle() }
@@ -417,6 +414,57 @@ struct FilterBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
+    }
+}
+
+/// Type filters: as many as fit in the bar, the rest under "More" — nothing is cut off at the edge.
+struct CategoryStrip: View {
+    @Binding var selection: CategoryFilter
+    private let all = CategoryFilter.allCases
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach([all.count, 9, 7, 5, 3, 1], id: \.self) { shown in strip(shown) }
+        }
+    }
+
+    private func strip(_ shown: Int) -> some View {
+        HStack(spacing: 6) {
+            GoldSegments(items: Array(all.prefix(shown)), selection: $selection) { $0.rawValue }
+            if shown < all.count { MoreCategories(items: Array(all.dropFirst(shown)), selection: $selection) }
+        }
+        .fixedSize()
+        .padding(.vertical, 1)
+    }
+}
+
+/// The type filters that did not fit; shows the picked one in gold when it is among them.
+struct MoreCategories: View {
+    let items: [CategoryFilter]
+    @Binding var selection: CategoryFilter
+
+    var body: some View {
+        let picked = items.contains(selection)
+        Menu {
+            ForEach(items) { c in
+                Button { selection = c } label: {
+                    if c == selection { Label(c.rawValue, systemImage: "checkmark") } else { Text(c.rawValue) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(picked ? selection.rawValue : "More").font(.system(size: 11.5, weight: picked ? .semibold : .regular))
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(picked ? Color.black.opacity(0.85) : Color.secondary)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(picked ? AnyShapeStyle(Theme.goldGradient) : AnyShapeStyle(Color.primary.opacity(0.05))))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
     }
 }
 
@@ -586,7 +634,6 @@ struct StatusFilterMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .onHover { hover = $0 }
-        .animation(.easeOut(duration: 0.15), value: hover)
     }
 
     private static func sample(_ f: StatusFilter) -> Int {
@@ -622,7 +669,7 @@ struct AddressLabel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+        .onHover { hover = $0 }
         .help("Click to copy the address without the port")
         .contextMenu {
             Button("Copy Address") { model.copy(address, note: "\(address) copied", toOtherDevices: true) }
@@ -800,7 +847,7 @@ struct SidebarView: View {
                     .opacity(headerHover ? 1 : 0)
                 }
                 .contentShape(Rectangle())
-                .onHover { h in withAnimation(.easeInOut(duration: 0.18)) { headerHover = h } }
+                .onHover { headerHover = $0 }
             }
         }
         .listStyle(.sidebar)

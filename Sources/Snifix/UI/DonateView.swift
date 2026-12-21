@@ -26,7 +26,6 @@ struct DonateButton: View {
         Button { isPresented = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "cup.and.saucer.fill")
-                    .symbolEffect(.bounce, value: hover)
                 Text("Donate").font(.system(size: 11, weight: .semibold))
             }
             .foregroundStyle(hover ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(Theme.goldGradient))
@@ -35,7 +34,7 @@ struct DonateButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { hover = h } }
+        .onHover { hover = $0 }
         .help("Buy the author a coffee")
     }
 }
@@ -145,7 +144,7 @@ private struct CopyButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+        .onHover { hover = $0 }
     }
 }
 
@@ -177,7 +176,7 @@ struct CapsuleButtonStyle: ButtonStyle {
                 .overlay(Capsule().strokeBorder(Theme.gold.opacity(hover ? 0.6 : 0.15), lineWidth: 1))
                 .scaleEffect(configuration.isPressed ? 0.95 : hover ? 1.03 : 1)
                 .contentShape(Capsule())
-                .onHover { h in withAnimation(.easeOut(duration: 0.18)) { hover = h } }
+                .onHover { hover = $0 }
                 .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
         }
     }
