@@ -47,7 +47,6 @@ struct GoldSegments<T: Hashable & Identifiable>: View {
     let items: [T]
     @Binding var selection: T
     let label: (T) -> String
-    @Namespace private var ns
 
     var body: some View {
         HStack(spacing: 2) {
@@ -61,14 +60,11 @@ struct GoldSegments<T: Hashable & Identifiable>: View {
                     .background {
                         if on {
                             Capsule().fill(Theme.goldGradient)
-                                .matchedGeometryEffect(id: "seg", in: ns)
                                 .shadow(color: Theme.amber.opacity(0.35), radius: 6, y: 1)
                         }
                     }
                     .contentShape(Capsule())
-                    .onTapGesture {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { selection = item }
-                    }
+                    .onTapGesture { selection = item }
             }
         }
         .padding(3)

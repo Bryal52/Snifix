@@ -28,6 +28,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["SNIFIX_SNAPSHOT"] else { return }
         let delay = Double(env["SNIFIX_SNAPSHOT_DELAY"] ?? "6") ?? 6
+        // SNIFIX_SNAPSHOT_WIDTH=1000: main window width in points, to check how the bars fit a narrow window
+        if let width = env["SNIFIX_SNAPSHOT_WIDTH"].flatMap(Double.init) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                for w in NSApp.windows where w.isVisible && w.styleMask.contains(.titled) {
+                    var f = w.frame; f.size.width = width; w.setFrame(f, display: true)
+                }
+            }
+        }
         // SNIFIX_SNAPSHOT_ACCESS="192.168.1.77=iPhone,192.168.1.78=Android": devices asking for access, as the proxy reports them
         if let access = env["SNIFIX_SNAPSHOT_ACCESS"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

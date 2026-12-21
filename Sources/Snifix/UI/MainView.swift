@@ -410,6 +410,7 @@ struct FilterBar: View {
             FilterIconButton(symbol: model.hideNoise ? "eye.slash.fill" : "eye.slash", on: model.hideNoise,
                              help: model.hideNoise ? "Noisy domains are hidden (analytics, Apple…) — click to show them" : "Hide noisy domains (analytics, Apple…)") { model.hideNoise.toggle() }
             SearchField(text: $model.search)
+                .layoutPriority(2)
             StatusFilterMenu(selection: $model.statusFilter)
         }
         .padding(.horizontal, 12)
@@ -424,7 +425,7 @@ struct CategoryStrip: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach([all.count, 9, 7, 5, 3, 1], id: \.self) { shown in strip(shown) }
+            ForEach(Array((1...all.count).reversed()), id: \.self) { shown in strip(shown) }
         }
     }
 
@@ -594,7 +595,7 @@ struct SearchField: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .frame(width: 290)
+        .frame(minWidth: 150, idealWidth: 290, maxWidth: 290)
         .background(Capsule().fill(Color.primary.opacity(0.06)))
         .overlay(Capsule().strokeBorder(focused ? Theme.gold.opacity(0.6) : Color.clear, lineWidth: 1))
         .background {
@@ -613,7 +614,7 @@ struct StatusFilterMenu: View {
         Menu {
             ForEach(StatusFilter.allCases) { f in
                 Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { selection = f }
+                    selection = f
                 } label: {
                     if f == selection { Label(f.rawValue, systemImage: "checkmark") } else { Text(f.rawValue) }
                 }

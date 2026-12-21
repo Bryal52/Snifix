@@ -98,7 +98,7 @@ Keychain service "Snifix"), `system-proxy-backup.json`; Windows `snifix-ca.pfx`.
 `SNIFIX_SNAPSHOT_QUIT=1` saves window PNGs (`Snifix.png`, `window1.png` for sheets/popovers). Extras:
 `_WINDOWS=compose|rules|devices|breakpoints`, `_SELECT`, `_RULE`, `_COMPOSE_BODY`, `_COMPOSE_SEND=N`,
 `_COMPOSE_MOCKS="a|b"`, `_ACCESS="ip=iPhone,…"`, `_DEVICES`, `_BUGREPORT`, `_SIDEBAR_TAP=<key>`, `_PROXY_ON`,
-`_DONATE`, `_DEVICE_TAB`, `_DELETE_RULES`, `_COMPARE="1,2"`. Use port 9393 in the test settings.json with
+`_DONATE`, `_DEVICE_TAB`, `_DELETE_RULES`, `_COMPARE="1,2"`, `_WIDTH=1000` (main window width, to check narrow layouts). Use port 9393 in the test settings.json with
 `"enableSystemProxyOnLaunch": false` so the real Mac proxy is never touched. Sheets/popovers keep the app from
 quitting — `pkill -f build/debug/Snifix` afterwards. Windows app runs on the Mac with the same `SNIFIX_SNAPSHOT*`.
 UserDefaults of the debug binary live in domain `Snifix` (e.g. `defaults delete Snifix bugReportHintSeen`).
