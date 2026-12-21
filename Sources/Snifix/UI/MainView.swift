@@ -740,7 +740,7 @@ struct AndroidAntennas: Shape {
 /// Proxyman-style tree: device → its apps → their domains, plus the device's domains.
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("sidebarExpanded") private var expandedRaw = "Mac|Mac/apps"
+    @AppStorage("sidebarExpanded") private var expandedRaw = "Mac"
     @UIState private var renaming: SidebarDevice?
     @UIState private var headerHover = false
     @UIState private var renameText = ""
@@ -758,7 +758,7 @@ struct SidebarView: View {
                 Section("Pinned") {
                     ForEach(model.pinnedHosts, id: \.self) { h in
                         row(h, "globe", nil).tag(SidebarItem.host(h))
-                            .contextMenu { Button("Unpin") { withAnimation { model.pinnedHosts.removeAll { $0 == h } } } }
+                            .contextMenu { Button("Unpin") { model.pinnedHosts.removeAll { $0 == h } } }
                     }
                 }
             }
@@ -864,7 +864,7 @@ struct SidebarView: View {
             Button(d.pinned ? "Unpin" : "Pin to Top") { model.updateDevice(d.key) { $0.pinned.toggle() } }
             Divider()
             Button("Show Only This Device") { model.sidebar = .device(d.key) }
-            Button("Expand") { setExpanded(d.key, true); setExpanded(d.key + "/apps", true) }
+            Button("Expand") { setExpanded(d.key, true) }
             if model.deviceProfiles[d.key] != nil {
                 Divider()
                 Button("Reset Name and Icon") { model.updateDevice(d.key) { $0 = DeviceProfile() } }
@@ -875,30 +875,6 @@ struct SidebarView: View {
     private func startRename(_ d: SidebarDevice) {
         renameText = d.name
         renaming = d
-    }
-
-    private func appRow(_ d: SidebarDevice, _ app: SidebarApp) -> some View {
-        DisclosureGroup(isExpanded: expanded(d.key + "/app/" + app.name)) {
-            ForEach(app.hosts) { h in hostRow(h, tag: .deviceAppHost(d.key, app.name, h.name)) }
-        } label: {
-            HStack {
-                Label { Text(app.name).lineLimit(1).truncationMode(.middle) } icon: {
-                    AppIconView(app: app.name, path: app.path, remote: app.remote, size: 16)
-                }
-                Spacer()
-                countBadge(app.count)
-            }
-            .tag(SidebarItem.deviceApp(d.key, app.name))
-            .rowTap { activate(.deviceApp(d.key, app.name), expanding: d.key + "/app/" + app.name) }
-            .contextMenu {
-                Button(model.pinnedApps.contains(app.name) ? "Unpin" : "Pin") {
-                    withAnimation {
-                        if model.pinnedApps.contains(app.name) { model.pinnedApps.removeAll { $0 == app.name } }
-                        else { model.pinnedApps.append(app.name) }
-                    }
-                }
-            }
-        }
     }
 
     private func hostRow(_ h: SidebarLeaf, tag: SidebarItem) -> some View {
@@ -912,10 +888,8 @@ struct SidebarView: View {
         .tag(tag)
         .contextMenu {
             Button(model.pinnedHosts.contains(h.name) ? "Unpin" : "Pin") {
-                withAnimation {
-                    if model.pinnedHosts.contains(h.name) { model.pinnedHosts.removeAll { $0 == h.name } }
-                    else { model.pinnedHosts.append(h.name) }
-                }
+                if model.pinnedHosts.contains(h.name) { model.pinnedHosts.removeAll { $0 == h.name } }
+                else { model.pinnedHosts.append(h.name) }
             }
             Button("Bypass SSL") {
                 if !model.rules.sslBypass.contains(h.name) { model.rules.sslBypass.append(h.name) }
@@ -924,15 +898,6 @@ struct SidebarView: View {
             Button("Copy") { model.copy(h.name) }
             Button("Hide Domain") { model.hideDomain(h.name) }
         }
-    }
-
-    private func groupLabel(_ title: String, _ symbol: String, _ count: Int) -> some View {
-        HStack {
-            Label(title, systemImage: symbol).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
-            Spacer()
-            Text("\(count)").font(.system(size: 10)).foregroundStyle(.tertiary).monospacedDigit()
-        }
-        .selectionDisabled()
     }
 
     private func countBadge(_ n: Int) -> some View {
@@ -979,8 +944,7 @@ struct SidebarView: View {
         if !on { expandedRaw = ""; return }
         var set = expandedSet
         for d in model.deviceTree {
-            set.insert(d.key); set.insert(d.key + "/apps")
-            for a in d.apps { set.insert(d.key + "/app/" + a.name) }
+            set.insert(d.key)
         }
         expandedRaw = set.sorted().joined(separator: "|")
     }

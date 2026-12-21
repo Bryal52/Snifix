@@ -54,8 +54,8 @@ Jint). Same `rules.json` format on both. Public repo: github.com/Bryal52/Snifix.
   (`ComposeState`, `applyMock` = numbered mock versions); `UI/RulesView.swift` + `UI/RuleEditor.swift` rules window;
   `UI/DevicesView.swift` setup window + `SettingsView`; `UI/BugReportView.swift`; `UI/DonateView.swift`; `UI/Theme.swift`
   (gold theme, `NumberField`, `EmptyState`, `ToastView`).
-- `Services/` — `SystemProxy` (networksetup + backup, owner pid), `CertificateTrust`, `Devices` (iPhone USB, adb),
-  `AppIcons`.
+- `Services/` — `SystemProxy` (networksetup + backup, owner pid), `CertificateTrust`, `Devices` (iPhone USB, adb).
+  The sidebar is device → domains only; the old per-app tree and app icons were removed (Dec 2026).
 
 `Sources/SnifixSelfTest/main.swift` — one long script: `check(name, ok, detail)`; add a check for every fix.
 

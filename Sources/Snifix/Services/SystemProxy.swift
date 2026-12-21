@@ -107,15 +107,6 @@ final class SystemProxy: @unchecked Sendable {
         }
     }
 
-    /// Whether the Mac currently sends HTTPS through 127.0.0.1:port (it may have been changed elsewhere).
-    static func isPointing(toPort port: Int) -> Bool {
-        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else { return false }
-        let enabled = (settings["HTTPSEnable"] as? Int) == 1
-        let host = settings["HTTPSProxy"] as? String
-        let p = settings["HTTPSPort"] as? Int
-        return enabled && (host == "127.0.0.1" || host == "localhost") && p == port
-    }
-
     private static func services() -> [String] {
         let out = output(["-listallnetworkservices"])
         return out.split(separator: "\n").dropFirst().map(String.init).filter { !$0.hasPrefix("*") && !$0.isEmpty }

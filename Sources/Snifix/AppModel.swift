@@ -12,12 +12,9 @@ struct FlowRow: Identifiable, Hashable {
     var path: String
     var statusCode: Int
     var statusText: String
-    var appName: String
     var deviceName: String
     /// Groups the requests of one device: "Mac", the phone's IP, or "USB" for Android through adb.
     var deviceKey: String
-    var appPath: String?
-    var isRemote: Bool
     var startedAt: Date
     var duration: Double
     var requestSize: Int
@@ -52,11 +49,8 @@ struct FlowRow: Identifiable, Hashable {
             : (f.response?.body.count ?? 0)
         isSSL = f.isSSL
         category = ContentCategory.of(request: f.request, response: f.response)
-        appName = f.client.appName ?? f.client.address
         deviceName = f.client.deviceName ?? (f.client.isLocal ? "Mac" : "Device")
         deviceKey = f.client.isLocal ? "Mac" : f.client.address
-        appPath = f.client.bundlePath
-        isRemote = !f.client.isLocal
         isWebSocket = f.isWebSocket
         ruleNames = f.matchedRules.joined(separator: ", ")
         let short = { (v: String) in v.hasPrefix("HTTP/2") ? "h2" : "h1" }
@@ -79,10 +73,8 @@ struct FlowRow: Identifiable, Hashable {
 enum SidebarItem: Hashable {
     case all, pinned
     case device(String)
-    case deviceApp(String, String)
     case deviceHost(String, String)
-    case deviceAppHost(String, String, String)
-    case app(String), host(String)
+    case host(String)
 }
 
 enum SidebarSort: String, CaseIterable, Identifiable {
@@ -95,16 +87,6 @@ struct SidebarLeaf: Identifiable, Hashable {
     var name: String
     var count: Int
     var last: Date
-}
-
-struct SidebarApp: Identifiable, Hashable {
-    var id: String { name }
-    var name: String
-    var path: String?
-    var remote: Bool
-    var count: Int
-    var last: Date
-    var hosts: [SidebarLeaf]
 }
 
 /// Icon the user picked for a device.
@@ -165,7 +147,6 @@ struct SidebarDevice: Identifiable, Hashable {
     var pinned: Bool
     var count: Int
     var last: Date
-    var apps: [SidebarApp]
     var hosts: [SidebarLeaf]
 }
 
@@ -326,7 +307,6 @@ final class AppModel {
     var sidebar: SidebarItem? = .all { didSet { refreshVisible() } }
     var sortOrder: [KeyPathComparator<FlowRow>] = [KeyPathComparator(\FlowRow.id, order: .reverse)] { didSet { refreshVisible() } }
     var pinnedHosts: [String] = [] { didSet { savePins(); refreshVisible() } }
-    var pinnedApps: [String] = [] { didSet { savePins(); refreshVisible() } }
 
     // Sidebar summaries
     private(set) var deviceTree: [SidebarDevice] = []
@@ -376,7 +356,6 @@ final class AppModel {
         systemProxy = SystemProxy(directory: supportDirectory)
         if let pins = Self.load([String: [String]].self, "pins.json", in: supportDirectory) {
             pinnedHosts = pins["hosts"] ?? []
-            pinnedApps = pins["apps"] ?? []
         }
         caTrustedOnMac = CertificateTrust.isTrusted(ca.certificateDER)
         deviceProfiles = Self.load([String: DeviceProfile].self, "devices.json", in: supportDirectory) ?? [:]
@@ -609,22 +588,13 @@ final class AppModel {
 
     private func rebuildSummaries() {
         struct Acc { var count = 0; var last = Date.distantPast; var names: [String: Int] = [:]
-            var apps: [String: (Int, Date, [String: (Int, Date)])] = [:]; var hosts: [String: (Int, Date)] = [:]
-            var paths: [String: String] = [:]; var remote = false }
+            var hosts: [String: (Int, Date)] = [:] }
         var acc: [String: Acc] = [:]
         for r in rows {
             var d = acc[r.deviceKey] ?? Acc()
             d.count += 1
             d.last = max(d.last, r.startedAt)
             d.names[r.deviceName, default: 0] += 1
-            d.remote = r.isRemote
-            if let p = r.appPath, d.paths[r.appName] == nil { d.paths[r.appName] = p }
-            var app = d.apps[r.appName] ?? (0, .distantPast, [:])
-            app.0 += 1
-            app.1 = max(app.1, r.startedAt)
-            let ah = app.2[r.host] ?? (0, .distantPast)
-            app.2[r.host] = (ah.0 + 1, max(ah.1, r.startedAt))
-            d.apps[r.appName] = app
             let h = d.hosts[r.host] ?? (0, .distantPast)
             d.hosts[r.host] = (h.0 + 1, max(h.1, r.startedAt))
             acc[r.deviceKey] = d
@@ -640,13 +610,10 @@ final class AppModel {
             else if key == "USB" { label = android.count == 1 ? android[0].model : "Android"; detail = "USB" }
             else { label = name == "Mac" ? "Mac" : name; detail = key }
             let profile = deviceProfiles[key] ?? DeviceProfile()
-            let apps = d.apps.map { SidebarApp(name: $0.key, path: d.paths[$0.key], remote: d.remote,
-                                               count: $0.value.0, last: $0.value.1, hosts: leaves($0.value.2)) }
             return SidebarDevice(key: key, name: profile.name ?? label, detail: detail, symbol: Self.deviceSymbol(key: key, name: name),
                                  icon: profile.icon, pinned: profile.pinned,
-                                 count: d.count, last: d.last, apps: sortedApps(apps), hosts: leaves(d.hosts))
+                                 count: d.count, last: d.last, hosts: leaves(d.hosts))
         }
-        // The Mac stays on top, like the local machine in Proxyman
         // Pinned devices first, then the Mac, then the rest
         tree.sort { a, b in
             if a.pinned != b.pinned { return a.pinned }
@@ -663,14 +630,6 @@ final class AppModel {
     private func sorted(_ list: [SidebarLeaf]) -> [SidebarLeaf] {
         switch sidebarSort {
         case .name: return list.sorted { Self.hostSortKey($0.name) < Self.hostSortKey($1.name) }
-        case .count: return list.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
-        case .recent: return list.sorted { $0.last > $1.last }
-        }
-    }
-
-    private func sortedApps(_ list: [SidebarApp]) -> [SidebarApp] {
-        switch sidebarSort {
-        case .name: return list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .count: return list.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
         case .recent: return list.sorted { $0.last > $1.last }
         }
@@ -694,12 +653,9 @@ final class AppModel {
         var out = rows.filter { r in
             switch sidebar ?? .all {
             case .all: break
-            case .pinned: if !pinnedHosts.contains(r.host) && !pinnedApps.contains(r.appName) { return false }
+            case .pinned: if !pinnedHosts.contains(r.host) { return false }
             case .device(let d): if r.deviceKey != d { return false }
-            case .deviceApp(let d, let a): if r.deviceKey != d || r.appName != a { return false }
             case .deviceHost(let d, let h): if r.deviceKey != d || r.host != h { return false }
-            case .deviceAppHost(let d, let a, let h): if r.deviceKey != d || r.appName != a || r.host != h { return false }
-            case .app(let a): if r.appName != a { return false }
             case .host(let h): if r.host != h { return false }
             }
             if !category.matches(r) { return false }
@@ -1066,6 +1022,7 @@ final class AppModel {
                 }
             }
             let newlyConnected = list.filter { $0.proxied && !known.contains($0.serial) }
+            let found = list
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 if iphones != self.iPhonesOnUSB {
@@ -1078,7 +1035,7 @@ final class AppModel {
                     self.updatePAC()
                 }
                 for d in newlyConnected { self.showToast("\(d.model): traffic goes over USB", symbol: "cable.connector") }
-                self.androidDevices = list
+                self.androidDevices = found
                 self.localAddress = NetworkInfo.primaryAddress() ?? "127.0.0.1"
             }
         }
@@ -1157,13 +1114,6 @@ final class AppModel {
             waitingAccess.removeAll()
         }
         showToast("\(others.count) other devices are not allowed until Snifix restarts", symbol: "hand.raised.fill")
-    }
-
-    func denyWaitingDevices() {
-        let count = waitingAccess.count
-        for d in waitingAccess { engine.denyClient(d.address) }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { waitingAccess.removeAll() }
-        showToast("\(count) more devices are not allowed until Snifix restarts", symbol: "hand.raised.fill")
     }
 
     private func promoteWaitingAccess() {
@@ -1285,7 +1235,7 @@ final class AppModel {
         }
     }
 
-    private func savePins() { save(["hosts": pinnedHosts, "apps": pinnedApps], "pins.json") }
+    private func savePins() { save(["hosts": pinnedHosts], "pins.json") }
 
     private func save<T: Encodable>(_ value: T, _ name: String) {
         let enc = JSONEncoder()

@@ -90,7 +90,7 @@
 4. Когда Windows спросит про брандмауэр, разрешите доступ — иначе телефоны не смогут подключиться.
 5. iPhone и Android подключаются по Wi‑Fi так же, как на Mac: кнопка **Devices**.
 
-В Windows‑версии есть перехват HTTP, HTTPS и HTTP/2, правила Map Local, Map Remote, Rewrite, Block List, Network Conditions, Scripting и SSL Bypass, Edit & Send с подменой ответа, дерево устройств и донат. Формат правил тот же, что на Mac: их можно экспортировать на одном компьютере и импортировать на другом. Пока только на Mac: Breakpoints, DNS, Allow List, просмотр сообщений WebSocket, иконки приложений и подключение Android по USB.
+В Windows‑версии есть перехват HTTP, HTTPS и HTTP/2, правила Map Local, Map Remote, Rewrite, Block List, Network Conditions, Scripting и SSL Bypass, Edit & Send с подменой ответа, дерево устройств и донат. Формат правил тот же, что на Mac: их можно экспортировать на одном компьютере и импортировать на другом. Пока только на Mac: Breakpoints, DNS, Allow List, просмотр сообщений WebSocket и подключение Android по USB.
 
 ## Сборка из исходников
 
@@ -114,7 +114,7 @@ dotnet run --project windows/Snifix.Windows -- --selftest
 
 ## Где хранятся данные
 
-На Mac — `~/Library/Application Support/Snifix`, на Windows — `%APPDATA%\Snifix`: правила (`rules.json`), настройки, сертификат и кэш иконок. Ключ сертификата не покидает ваш Mac.
+На Mac — `~/Library/Application Support/Snifix`, на Windows — `%APPDATA%\Snifix`: правила (`rules.json`), настройки и сертификат. Ключ сертификата не покидает ваш Mac.
 
 ## Удаление
 

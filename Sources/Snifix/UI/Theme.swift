@@ -95,24 +95,6 @@ struct NumberField: View {
     }
 }
 
-struct Sparkline: View {
-    var values: [Int]
-    var body: some View {
-        GeometryReader { geo in
-            let maxV = max(1, values.max() ?? 1)
-            let step = geo.size.width / CGFloat(max(1, values.count - 1))
-            Path { p in
-                for (i, v) in values.enumerated() {
-                    let pt = CGPoint(x: CGFloat(i) * step, y: geo.size.height * (1 - CGFloat(v) / CGFloat(maxV)))
-                    if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-                }
-            }
-            .stroke(Theme.goldGradient, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-        }
-        .animation(.easeInOut(duration: 0.4), value: values)
-    }
-}
-
 struct ToastView: View {
     let toast: Toast
     var body: some View {

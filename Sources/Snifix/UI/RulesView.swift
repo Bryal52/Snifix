@@ -152,7 +152,6 @@ struct RuleListView: View {
     @Environment(AppModel.self) private var model
     @UIState private var state = RulesState.shared
     @UIState private var filter = ""
-    @UIState private var renamingGroup: UUID?
 
     private var kind: RuleKind { tool.kind! }
 
