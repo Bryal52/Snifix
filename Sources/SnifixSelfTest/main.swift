@@ -565,6 +565,29 @@ check("HAR export removes tokens from JSON and unusual headers",
 let harFull = String(decoding: Export.har([jsonFlow]), as: UTF8.self)
 check("HAR without redaction keeps everything", (1...5).allSatisfy { harFull.contains("json-secret-\($0)") })
 check("Jira text has no tokens", !JiraReport.text(jsonFlow, mask: true).contains("json-secret-1"))
+// Injection: data from an app must not become shell commands, extra headers or extra Jira markup
+let shellBait = RequestData(method: "GET;touch /tmp/x", scheme: "https", host: "example.com", port: 443, path: "/a'$(id)`id`",
+                       headers: [HTTPHeader("@/etc/hosts", "1"), HTTPHeader("X-A", "'; id; '")], body: Data("a'b;id".utf8))
+let evilCurl = Export.curl(shellBait)
+check("cURL: a strange method stays inside quotes", evilCurl.contains("-X 'GET;touch /tmp/x'") && !evilCurl.contains("@/etc/hosts"), evilCurl)
+check("cURL: an ordinary method is written as before", Export.curl(RequestData(method: "POST", scheme: "https", host: "a.b", port: 443, path: "/", headers: [], body: Data())).contains("-X POST"))
+var markup = jsonFlow
+markup.response?.reason = "OK !http://evil.example/r.png!"
+markup.request.path = "/a}} !http://evil.example/u.png!"
+markup.response?.body = Data("plain {noformat} !http://evil.example/x.png! {code}".utf8)
+let jiraMarkup = JiraReport.text(markup, mask: false)
+check("Jira: a body cannot close its block", jiraMarkup.components(separatedBy: "{noformat}").count % 2 == 1 && !jiraMarkup.contains("x.png! {code}")
+      && !jiraMarkup.contains("r.png!") && !jiraMarkup.contains("/a}}"), jiraMarkup)
+let split = RequestData(method: "GET", scheme: "http", host: "httpbin.org", port: 80, path: "/anything/split HTTP/1.1\r\nX-Injected-Path: 1\r\nX-Rest: ",
+                        headers: [HTTPHeader("Host", "httpbin.org"), HTTPHeader("X-Good", "yes\r\nX-Injected-Value: 1"), HTTPHeader("X-Bad\r\nX-Injected-Name", "1")], body: Data())
+let splitReply = await engine.replay(split).response.map { String(decoding: $0.body, as: UTF8.self) } ?? "no response"
+check("Line breaks cannot add headers to a request", splitReply.contains("X-Good") && !splitReply.contains("\"X-Injected"), splitReply)
+var splitMock = Rule(name: "Split", kind: .mapLocal, matcher: RuleMatcher(pattern: "https://example.com/split"))
+splitMock.mapLocal.headers = [HTTPHeader("X-Mock", "a\r\nX-Injected: 1")]
+engine.rules.rules.insert(splitMock, at: 0)
+(out, _) = curl(["--http1.1", "https://example.com/split"])
+check("Line breaks cannot add headers to a response", out.contains("X-Mock: a") && !out.contains("\nX-Injected"), out)
+engine.rules.rules.removeAll { $0.name == "Split" }
 check("A host with a dot at the end matches its rules", hostMatches("api.example.com.", ["*.example.com"]) && hostMatches("example.com.", ["example.com"])
       && !hostMatches("badexample.com", ["*.example.com"]))
 

@@ -71,9 +71,11 @@ public enum JiraReport {
     public static func text(_ flow: FlowData, mask: Bool) -> String {
         let r = flow.request
         var lines: [String] = []
-        lines.append("*Request:* {{\(r.method) \(r.url)}}")
+        lines.append("*Request:* {{\(WireText.method(r.method)) \(WireText.path(r.url).replacingOccurrences(of: "{", with: "%7B").replacingOccurrences(of: "}", with: "%7D"))}}")
         if let res = flow.response {
-            var status = "*Response:* \(res.statusCode) \(res.reason)"
+            // The server writes the reason itself: only plain words, no Jira markup
+            let reason = String(res.reason.filter { $0.isLetter || $0.isNumber || " -'.,".contains($0) })
+            var status = "*Response:* \(res.statusCode) \(reason)"
             if let d = flow.duration { status += " · \(Int((d * 1000).rounded())) ms" }
             lines.append(status)
         } else if case .failed(let message) = flow.state {
@@ -121,7 +123,10 @@ public enum JiraReport {
     }
 
     private static func block(_ text: String, language: String?) -> String {
-        language.map { "{code:\($0)}\n\(text)\n{code}" } ?? "{noformat}\n\(text)\n{noformat}"
+        // An invisible character after "{" keeps the text itself from closing the block and becoming Jira markup
+        let safe = text.replacingOccurrences(of: "{code", with: "{\u{200B}code", options: .caseInsensitive)
+            .replacingOccurrences(of: "{noformat", with: "{\u{200B}noformat", options: .caseInsensitive)
+        return language.map { "{code:\($0)}\n\(safe)\n{code}" } ?? "{noformat}\n\(safe)\n{noformat}"
     }
 }
 

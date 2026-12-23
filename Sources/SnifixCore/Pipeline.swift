@@ -321,18 +321,18 @@ final class ExchangeHandler: ChannelInboundHandler, RemovableChannelHandler {
 
     private func write(_ response: ResponseData, head: HTTPRequestHead, close: Bool, context: ChannelHandlerContext) -> EventLoopFuture<Void> {
         var headers = HTTPHeaders()
-        for h in response.headers where !hopByHop.contains(h.name.lowercased()) && h.name.lowercased() != "content-length" {
-            headers.add(name: h.name, value: h.value)
+        for h in response.headers where !hopByHop.contains(h.name.lowercased()) && h.name.lowercased() != "content-length" && WireText.isToken(h.name) {
+            headers.add(name: h.name, value: WireText.value(h.value))
         }
         let noBody = head.method == .HEAD || response.statusCode == 204 || response.statusCode == 304 || response.statusCode < 200
         if head.method == .HEAD {
-            headers.replaceOrAdd(name: "Content-Length", value: response.headers["Content-Length"] ?? "0")
+            headers.replaceOrAdd(name: "Content-Length", value: WireText.value(response.headers["Content-Length"] ?? "0"))
         } else if !noBody {
             headers.replaceOrAdd(name: "Content-Length", value: "\(response.body.count)")
         }
         let keepAlive = http2 || (head.isKeepAlive && !close)
         if !keepAlive { headers.replaceOrAdd(name: "Connection", value: "close") }
-        let status = HTTPResponseStatus(statusCode: response.statusCode, reasonPhrase: response.reason)
+        let status = HTTPResponseStatus(statusCode: response.statusCode, reasonPhrase: WireText.value(response.reason))
         context.write(wrapOutboundOut(.head(HTTPResponseHead(version: head.version, status: status, headers: headers))), promise: nil)
         if !noBody && !response.body.isEmpty {
             context.write(wrapOutboundOut(.body(.byteBuffer(ByteBuffer(bytes: response.body)))), promise: nil)
@@ -340,7 +340,7 @@ final class ExchangeHandler: ChannelInboundHandler, RemovableChannelHandler {
         // Trailers only exist for HTTP/2 clients here: HTTP/1.1 responses are sent with Content-Length
         var trailers: HTTPHeaders?
         if http2, let t = response.trailers, !t.isEmpty {
-            trailers = HTTPHeaders(t.map { ($0.name, $0.value) })
+            trailers = HTTPHeaders(t.filter { WireText.isToken($0.name) }.map { ($0.name, WireText.value($0.value)) })
         }
         // The body counts against the shared budget until it has left (a client that reads slowly keeps holding it)
         let size = noBody || finished ? 0 : response.body.count

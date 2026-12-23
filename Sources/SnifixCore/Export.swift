@@ -5,9 +5,10 @@ public enum Export {
     public static func curl(_ r: RequestData) -> String {
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         var parts = ["curl"]
-        if r.method != "GET" { parts.append("-X \(r.method)") }
+        if r.method != "GET" { parts.append("-X \(WireText.isToken(r.method) && r.method.allSatisfy { $0.isLetter || $0 == "-" } ? r.method : q(r.method))") }
         parts.append(q(r.url))
-        for h in r.headers where !["host", "content-length", "connection", "proxy-connection"].contains(h.name.lowercased()) {
+        // Names HTTP does not allow are left out: curl would read "@name" as a file to send
+        for h in r.headers where !["host", "content-length", "connection", "proxy-connection"].contains(h.name.lowercased()) && WireText.isToken(h.name) {
             parts.append("-H \(q("\(h.name): \(h.value)"))")
         }
         if BodyCodec.isEncoded(r.headers) { parts.append("--compressed") }

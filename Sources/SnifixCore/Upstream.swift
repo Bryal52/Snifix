@@ -196,18 +196,18 @@ final class UpstreamConnection {
         var headers = HTTPHeaders()
         for h in request.headers {
             let n = h.name.lowercased()
-            if n == "content-length" || n.hasPrefix(":") { continue }
+            if n == "content-length" || !WireText.isToken(n) { continue }
             // gRPC needs "te: trailers"; every other hop-by-hop header stays on this side
             if n == "te" && h.value.lowercased() == "trailers" { headers.add(name: h.name, value: h.value); continue }
             if hopByHop.contains(n) && !(keepUpgrade && (n == "upgrade" || n == "connection")) { continue }
-            headers.add(name: h.name, value: h.value)
+            headers.add(name: h.name, value: WireText.value(h.value))
         }
-        if !headers.contains(name: "Host") { headers.add(name: "Host", value: request.authority) }
+        if !headers.contains(name: "Host") { headers.add(name: "Host", value: WireText.value(request.authority)) }
         if !request.body.isEmpty || ["POST", "PUT", "PATCH"].contains(request.method.uppercased()) {
             headers.add(name: "Content-Length", value: "\(request.body.count)")
         }
-        return HTTPRequestHead(version: .http1_1, method: HTTPMethod(rawValue: request.method.uppercased()),
-                               uri: request.path, headers: headers)
+        return HTTPRequestHead(version: .http1_1, method: HTTPMethod(rawValue: WireText.method(request.method.uppercased())),
+                               uri: WireText.path(request.path), headers: headers)
     }
 }
 

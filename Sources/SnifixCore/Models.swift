@@ -1,6 +1,37 @@
 import Foundation
 import NIOHTTP1
 
+/// Keeps data from apps, mocks and scripts inside its place in an HTTP message: a line break in a header or an
+/// address would otherwise start a new header or a second request.
+enum WireText {
+    private static let tokenCharacters = Set("!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".utf8)
+
+    /// A method or header name HTTP allows.
+    static func isToken(_ s: String) -> Bool { !s.isEmpty && s.utf8.allSatisfy(tokenCharacters.contains) }
+
+    /// A header value on one line.
+    static func value(_ s: String) -> String {
+        guard s.utf8.contains(where: { $0 == 13 || $0 == 10 || $0 == 0 }) else { return s }
+        return String(decoding: s.utf8.map { $0 == 13 || $0 == 10 || $0 == 0 ? 32 : $0 }, as: UTF8.self)
+    }
+
+    static func method(_ s: String) -> String {
+        if isToken(s) { return s }
+        let kept = String(decoding: s.utf8.filter(tokenCharacters.contains), as: UTF8.self)
+        return kept.isEmpty ? "GET" : kept
+    }
+
+    /// A request address without spaces and control characters: they are percent-encoded.
+    static func path(_ s: String) -> String {
+        guard s.utf8.contains(where: { $0 <= 32 || $0 == 127 }) else { return s }
+        var out: [UInt8] = []
+        for b in s.utf8 {
+            if b <= 32 || b == 127 { out += Array(String(format: "%%%02X", b).utf8) } else { out.append(b) }
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+}
+
 public struct HTTPHeader: Codable, Hashable, Sendable {
     public var name: String
     public var value: String

@@ -64,7 +64,7 @@ enum WebSocketBridge {
                             .whenFailure { _ in upstream.close(promise: nil) }
 
                         var out = HTTPHeaders()
-                        for x in h.headers { out.add(name: x.name, value: x.value) }
+                        for x in h.headers where WireText.isToken(x.name) { out.add(name: x.name, value: WireText.value(x.value)) }
                         let response = HTTPResponseHead(version: .http1_1, status: .switchingProtocols, headers: out)
                         context.writeAndFlush(NIOAny(HTTPServerResponsePart.head(response))).flatMap {
                             pipeline.addHandler(fromClient)
@@ -90,7 +90,7 @@ enum WebSocketBridge {
                         recorder?.complete(response)
                         var headers = HTTPHeaders()
                         for x in response.headers where !hopByHop.contains(x.name.lowercased()) && x.name.lowercased() != "content-length" {
-                            headers.add(name: x.name, value: x.value)
+                            if WireText.isToken(x.name) { headers.add(name: x.name, value: WireText.value(x.value)) }
                         }
                         headers.add(name: "Content-Length", value: "\(response.body.count)")
                         headers.add(name: "Connection", value: "close")
