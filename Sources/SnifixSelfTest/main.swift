@@ -451,6 +451,27 @@ struct BrokenProtector: KeyProtector {
 }
 check("A locked key is an error, not a new CA", (try? CertificateAuthority(directory: caDir, protector: BrokenProtector())) == nil)
 
+// App log: encrypted, survives a crash, cleaned daily
+let logDir = dir.appendingPathComponent("applog")
+func logFiles() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: logDir.path)) ?? []).sorted() }
+func logAt(_ day: Int, _ certificate: CertificateAuthority = migrated) -> AppLog {
+    let when = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: day, hour: 12))!
+    return AppLog(directory: logDir, key: certificate.logKey, clock: { when })
+}
+var appLog = logAt(1)
+appLog.write("Proxy started on port 9090")
+let rawLog = (try? String(contentsOf: logDir.appendingPathComponent(logFiles()[0]), encoding: .utf8)) ?? ""
+check("Log file is encrypted", !rawLog.isEmpty && !rawLog.contains("Proxy") && !(Data(base64Encoded: rawLog.trimmingCharacters(in: .newlines)).map { String(decoding: $0, as: UTF8.self).contains("Proxy") } ?? true))
+check("Log file is private", (try? FileManager.default.attributesOfItem(atPath: logDir.appendingPathComponent(logFiles()[0]).path))?[.posixPermissions] as? Int == 0o600)
+check("Another certificate's key does not open the log", logAt(1, try CertificateAuthority(directory: dir.appendingPathComponent("other-ca"))).read().first.map { $0.lines.isEmpty && $0.unreadable == 1 } ?? false)
+appLog = logAt(2) // the run of day 1 never called finish(): a crash
+check("After a crash the log of that day is kept and noticed", appLog.previousRunCrashed && logFiles().count == 2
+      && appLog.read().first?.lines.first?.hasSuffix("Proxy started on port 9090") == true, "\(logFiles())")
+appLog.write("line"); appLog.finish(); appLog.write("too late")
+check("Nothing is written after a normal quit", appLog.read().last?.lines.count == 2)
+appLog = logAt(3)
+check("Old logs are deleted the next day", !appLog.previousRunCrashed && logFiles() == ["snifix-2026-03-03.log.enc"], "\(logFiles())")
+
 // Servers addressed by IP: the certificate must be issued for that IP
 (out, code) = curl(["-o", "/dev/null", "-w", "%{http_code}", "https://1.1.1.1/"])
 check("IP with a matching certificate works", code == 0 && !out.contains(" 999 "), out)

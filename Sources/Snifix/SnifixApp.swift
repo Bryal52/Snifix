@@ -163,6 +163,11 @@ struct SnifixApp: App {
         }
         .defaultSize(width: 680, height: 700)
 
+        Window("Log", id: "log") {
+            LogView().environment(model).tint(Theme.gold)
+        }
+        .defaultSize(width: 760, height: 520)
+
         Settings {
             SettingsView().environment(model).tint(Theme.gold)
         }
@@ -243,6 +248,9 @@ struct SnifixCommands: Commands {
             tool("DNS", .dns, nil)
             Divider()
             Button("Paused Requests") { openWindow(id: "breakpoints") }
+        }
+        CommandGroup(replacing: .help) {
+            Button("Show Log") { openWindow(id: "log") }
         }
         CommandMenu("Certificate") {
             if model.settings.macCapture {

@@ -103,6 +103,12 @@ Keychain service "Snifix"), `system-proxy-backup.json`; Windows `snifix-ca.pfx`.
 quitting — `pkill -f build/debug/Snifix` afterwards. Windows app runs on the Mac with the same `SNIFIX_SNAPSHOT*`.
 UserDefaults of the debug binary live in domain `Snifix` (e.g. `defaults delete Snifix bugReportHintSeen`).
 
+## App log (Mac)
+`SnifixCore/AppLog.swift`, `~/Library/Logs/Snifix/snifix-<day>.log.enc` (`$SNIFIX_HOME/Logs` in test copies). Every line is
+AES-GCM + base64 with `CertificateAuthority.logKey` (HKDF of the CA key → no extra Keychain prompt). Kept: today, plus the
+previous file if that run did not quit normally. Read it only in the app: Help → Show Log (Copy). `AppModel.log.write()`:
+events, counts and rule kinds only — never URLs, hosts, addresses, headers, bodies, tokens, rule or device names.
+
 ## Gotchas learned the hard way
 - Crash reports: `~/Library/Logs/DiagnosticReports/Snifix-*.ips`; system log via `/usr/bin/log show --predicate
   'process == "Snifix"'` (bare `log` is a zsh builtin). An AppKit exception inside a SwiftUI update shows up later as

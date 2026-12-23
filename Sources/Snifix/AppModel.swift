@@ -252,7 +252,9 @@ final class AppModel {
     var proxyError: String?
     var systemProxyEnabled = false
     var systemProxySwitching = false
-    var recording = true { didSet { engine.recording = recording } }
+    var recording = true {
+        didSet { engine.recording = recording; if recording != oldValue { log.write(recording ? "Recording on" : "Recording off") } }
+    }
     var caTrustedOnMac = false
     var iPhonesOnUSB: [String] = []
     var androidDevices: [AndroidDevice] = []
@@ -322,6 +324,9 @@ final class AppModel {
         }
     }
     private let pacFlag = Flag()
+    /// Encrypted log of what Snifix did (Help → Show Log). Only counts and kinds, never traffic, addresses or names.
+    let log: AppLog
+    private var traffic = TrafficCount()
     var rules: RulesDocument { didSet { engine.rules = rules; scheduleRulesSave() } }
 
     /// Devices that refuse the Snifix certificate everywhere: address → "iPhone" / "Android" / nil.
@@ -348,6 +353,8 @@ final class AppModel {
         try? fm.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
         let testCopy = Self.testHome != nil
         ca = Self.loadCertificateAuthority(directory: supportDirectory, testCopy: testCopy)
+        log = AppLog(directory: testCopy ? supportDirectory.appendingPathComponent("Logs")
+                        : fm.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/Snifix"), key: ca.logKey)
         let loadedSettings = Self.load(ProxySettings.self, "settings.json", in: supportDirectory) ?? ProxySettings()
         let loadedRules = Self.load(RulesDocument.self, "rules.json", in: supportDirectory) ?? RulesDocument()
         settings = loadedSettings
@@ -363,6 +370,7 @@ final class AppModel {
         engine.onAccessRequest = { [weak self] address, device in
             Task { @MainActor in
                 guard let self else { return }
+                self.log.write("A device asks for access")
                 // At most a few banners: a device with many addresses must not flood the window.
                 // The rest wait in line and are counted in a separate bar, so no request goes unseen.
                 guard self.accessRequests[address] == nil, !self.waitingAccess.contains(where: { $0.address == address }) else { return }
@@ -381,6 +389,7 @@ final class AppModel {
         engine.onUntrustedClient = { [weak self] address, hint in
             Task { @MainActor in
                 guard let self else { return }
+                self.log.write("A device does not trust the certificate")
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
                     self.untrustedDevices[address] = hint ?? (address == "127.0.0.1" ? "Mac" : "Device")
                 }
@@ -390,6 +399,7 @@ final class AppModel {
         engine.onTrustedClient = { [weak self] address in
             Task { @MainActor in
                 guard let self else { return }
+                self.log.write("A device trusts the certificate now")
                 let name = self.untrustedDevices[address] ?? "Device"
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { _ = self.untrustedDevices.removeValue(forKey: address) }
                 self.showToast("\(name) trusts the certificate — HTTPS is decrypted", symbol: "checkmark.seal.fill")
@@ -423,11 +433,17 @@ final class AppModel {
     // MARK: - Lifecycle
 
     func start() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        log.write("Snifix \(version) started, \(ProcessInfo.processInfo.operatingSystemVersionString), \(rules.rules.count) rules")
+        if log.previousRunCrashed { log.write("The previous run did not quit normally") }
+        WindowLog.start(log)
         systemProxy.recoverIfNeeded()
         do {
             try engine.start()
             proxyError = nil
+            log.write("Proxy started on port \(settings.port)")
         } catch {
+            log.write("ERROR: proxy did not start on port \(settings.port): \(error)")
             proxyError = "Port \(settings.port) is in use. Quit the other proxy (e.g. Proxyman) or change the port in Settings."
         }
         // Without a trusted certificate every HTTPS site on the Mac would break, so wait for it
@@ -447,8 +463,10 @@ final class AppModel {
             try engine.start()
             proxyError = nil
             if systemProxyEnabled { setSystemProxy(true) }
+            log.write("Proxy restarted on port \(settings.port)")
             showToast("Proxy restarted on port \(settings.port)")
         } catch {
+            log.write("ERROR: proxy did not restart on port \(settings.port): \(error)")
             proxyError = "Port \(settings.port) is in use."
         }
     }
@@ -460,12 +478,16 @@ final class AppModel {
         for b in breakpoints { b.continuation.resume(returning: .abort) }
         breakpoints.removeAll()
         flushRulesSave()
+        writeTraffic()
+        log.write("Proxy stopped")
+        log.finish()
     }
 
     /// Switches the Mac's proxy in the background; the button shows the new state right away.
     private var watchdog: Process?
 
     func setSystemProxy(_ on: Bool) {
+        log.write(on ? "Mac proxy on" : "Mac proxy off")
         if on { startWatchdog() }
         let proxy = systemProxy
         let port = settings.port
@@ -492,6 +514,7 @@ final class AppModel {
             flowsPerSecond.removeFirst()
             flowsPerSecond.append(0)
         }
+        if tick % 67 == 0 { writeTraffic() }
         guard !updates.isEmpty else { return }
         var newCount = 0
         for update in updates {
@@ -504,6 +527,7 @@ final class AppModel {
                 showToast("The app stopped waiting and did not get the response — see the request in the list",
                           symbol: "exclamationmark.triangle.fill")
             }
+            count(f, before: flows[f.id])
             store(f)
             let row = FlowRow(f)
             if let i = rowIndex[f.id] {
@@ -519,6 +543,33 @@ final class AppModel {
         enforceBodyLimit()
         rebuildSummaries()
         refreshVisible()
+    }
+
+    /// Traffic goes into the log as totals for about 10 seconds: no line per request and nothing about what was in them.
+    private struct TrafficCount {
+        var requests = 0, failed = 0, rules: [String: Int] = [:]
+    }
+
+    private func count(_ f: FlowData, before: FlowData?) {
+        if before == nil { traffic.requests += 1 }
+        if case .failed = f.state {
+            if case .failed = before?.state {} else { traffic.failed += 1 }
+        }
+        for name in f.matchedRules.dropFirst(before?.matchedRules.count ?? 0) {
+            // "Name · response 2 of 3" is a Map Local sequence
+            let kind = rules.rules.first { name == $0.name || name.hasPrefix($0.name + " · response ") }?.kind.rawValue ?? "other"
+            traffic.rules[kind, default: 0] += 1
+        }
+    }
+
+    private func writeTraffic() {
+        guard traffic.requests > 0 || traffic.failed > 0 || !traffic.rules.isEmpty else { return }
+        var line = "Traffic: \(traffic.requests) new requests, \(traffic.failed) failed, \(rows.count) in the list"
+        if !traffic.rules.isEmpty {
+            line += "; rules: " + traffic.rules.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+        }
+        log.write(line)
+        traffic = TrafficCount()
     }
 
     private func trim(to count: Int) {
@@ -1026,6 +1077,7 @@ final class AppModel {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 if iphones != self.iPhonesOnUSB {
+                    self.log.write("iPhones on USB: \(iphones.count)")
                     if !iphones.isEmpty && self.iPhonesOnUSB.isEmpty && self.settings.iPhoneMode == .usbOnly {
                         self.showToast("\(iphones[0]) connected — capturing", symbol: "iphone")
                     } else if iphones.isEmpty && self.settings.iPhoneMode == .usbOnly {
@@ -1034,6 +1086,7 @@ final class AppModel {
                     self.iPhonesOnUSB = iphones
                     self.updatePAC()
                 }
+                if !newlyConnected.isEmpty { self.log.write("Android over USB connected: \(newlyConnected.count)") }
                 for d in newlyConnected { self.showToast("\(d.model): traffic goes over USB", symbol: "cable.connector") }
                 self.androidDevices = found
                 self.localAddress = NetworkInfo.primaryAddress() ?? "127.0.0.1"
@@ -1087,6 +1140,7 @@ final class AppModel {
     }
 
     func allowDevice(_ address: String) {
+        log.write("Device allowed")
         var s = settings
         if !s.approvedClients.contains(address) { s.approvedClients.append(address) }
         s.approvedAt[address] = Date()
@@ -1098,6 +1152,7 @@ final class AppModel {
     }
 
     func denyDevice(_ address: String) {
+        log.write("Device denied")
         engine.denyClient(address)
         withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { _ = accessRequests.removeValue(forKey: address) }
         promoteWaitingAccess()
@@ -1150,6 +1205,7 @@ final class AppModel {
         alert.addButton(withTitle: "Remove and Quit")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        log.destroy()
         if systemProxyEnabled { systemProxy.disable() }
         CertificateTrust.remove(ca.certificateDER)
         KeychainKeyProtector().delete()
@@ -1174,6 +1230,7 @@ final class AppModel {
         for name in ["snifix-ca.pem", "snifix-ca-key.sealed", "snifix-ca-key.pem"] {
             try? FileManager.default.removeItem(at: supportDirectory.appendingPathComponent(name))
         }
+        log.destroy()
         // Start a fresh copy once this one has quit, so the new CA is created on launch
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")

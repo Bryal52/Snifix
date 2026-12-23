@@ -91,6 +91,12 @@ public final class CertificateAuthority: @unchecked Sendable {
         SHA256.hash(data: certificateDER).map { String(format: "%02X", $0) }.joined(separator: " ")
     }
 
+    /// Key of the app log. Derived from the CA key, which is unlocked at launch anyway, so macOS asks for nothing more.
+    public var logKey: SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: caKey.rawRepresentation),
+                               info: Data("Snifix log v1".utf8), outputByteCount: 32)
+    }
+
     private static func storeSealed(_ key: P256.Signing.PrivateKey, _ protector: KeyProtector, to url: URL) throws {
         try writePrivate(protector.seal(key.rawRepresentation), to: url)
     }
