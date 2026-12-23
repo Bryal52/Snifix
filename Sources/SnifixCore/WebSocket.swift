@@ -39,7 +39,7 @@ enum WebSocketBridge {
                     downstream.close(promise: nil)
                     return
                 }
-                if !client.isLocal && ProxyLimits.isLoopback(address: upstream.remoteAddress) {
+                if !client.isLocal && ProxyLimits.isForbidden(for: upstream.remoteAddress, proxyPort: engine.port) {
                     recorder?.fail(UpstreamError.blockedDestination.message)
                     upstream.close(promise: nil)
                     downstream.close(promise: nil)

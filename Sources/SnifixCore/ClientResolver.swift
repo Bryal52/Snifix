@@ -5,10 +5,22 @@ import NIOCore
 import SystemConfiguration
 
 public enum ClientResolver {
+    #if DEBUG
+    /// snifix-selftest: loopback connections count as another device.
+    public static let loopbackIsRemote = NIOLockedValueBox(false)
+    #endif
+
+    static func isThisMac(_ address: String) -> Bool {
+        #if DEBUG
+        if address == "127.0.0.1" && loopbackIsRemote.withLockedValue({ $0 }) { return false }
+        #endif
+        return address == "127.0.0.1" || address == "::1" || NetworkInfo.localAddresses().contains(address)
+    }
+
     static func resolve(channel: Channel) -> ClientInfo {
         let address = channel.remoteAddress?.ipAddress ?? "?"
         let port = channel.remoteAddress?.port ?? 0
-        let isLocal = address == "127.0.0.1" || address == "::1" || NetworkInfo.localAddresses().contains(address)
+        let isLocal = isThisMac(address)
         var info = ClientInfo(address: address, port: port, isLocal: isLocal)
         if isLocal, let pid = pid(forLocalPort: port, remotePort: channel.localAddress?.port ?? 0) {
             let path = executablePath(pid)

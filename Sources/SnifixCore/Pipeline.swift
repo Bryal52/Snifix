@@ -438,7 +438,7 @@ final class TunnelSniffer: ChannelInboundHandler, RemovableChannelHandler {
                     recorder?.fail(ProxyErrors.describe(error))
                     channel.close(promise: nil)
                 case .success(let upstream):
-                    if !client.isLocal && ProxyLimits.isLoopback(address: upstream.remoteAddress) {
+                    if !client.isLocal && ProxyLimits.isForbidden(for: upstream.remoteAddress, proxyPort: engine.port) {
                         recorder?.fail(UpstreamError.blockedDestination.message)
                         upstream.close(promise: nil)
                         channel.close(promise: nil)

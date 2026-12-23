@@ -1,3 +1,4 @@
+import NIOConcurrencyHelpers
 import Foundation
 import SnifixCore
 
@@ -624,6 +625,38 @@ for f in flows {
 check("Клиент определён как curl", flows.contains { $0.client.appName == "curl" })
 let decoded = flows.first { $0.request.host == "www.google.com" }.flatMap { f in f.response.map { BodyCodec.decoded($0.body, headers: $0.headers) } }
 check("Тело распаковано", decoded.map { String(decoding: $0, as: UTF8.self).lowercased().contains("<html") } ?? false)
+// An allowed device must not come back through the proxy itself and pass for this Mac (mitmproxy had CVE-2025-23217)
+func shell(_ script: String) -> String {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = ["-c", script]
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = FileHandle.nullDevice
+    try? p.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return String(decoding: data, as: UTF8.self)
+}
+if lan != "127.0.0.1" && NetworkInfo.isPrivate(lan) {
+    ClientResolver.loopbackIsRemote.withLockedValue { $0 = true }
+    var s3 = engine.settings; s3.remoteAccess = .always; engine.settings = s3
+    let nested = shell("""
+    (echo INTERNAL-SECRET; sleep 4) | nc -l 127.0.0.1 19555 & L=$!
+    sleep 0.5
+    (printf 'CONNECT \(lan):19090 HTTP/1.1\\r\\n\\r\\n'; sleep 1; printf 'CONNECT 127.0.0.1:19555 HTTP/1.1\\r\\n\\r\\n'; sleep 1; printf x; sleep 1) | nc -w 3 127.0.0.1 19090
+    kill $L 2>/dev/null
+    """)
+    check("A device cannot reach localhost through the proxy's own address", !nested.contains("INTERNAL-SECRET"), nested)
+
+    s3.remoteAccess = .ask; s3.approvedClients = ["127.0.0.1"]; s3.approvedAt = ["127.0.0.1": Date()]; engine.settings = s3
+    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+        var s4 = engine.settings; s4.approvedClients = []; s4.approvedAt = [:]; engine.settings = s4
+    }
+    let revoked = shell("(printf 'CONNECT example.com:80 HTTP/1.1\\r\\n\\r\\n'; sleep 4; printf 'GET / HTTP/1.1\\r\\nHost: example.com\\r\\n\\r\\n'; sleep 3) | nc -w 8 127.0.0.1 19090")
+    check("Taking access away closes the device's open connections", revoked.contains("200 Connection established") && !revoked.contains("Example Domain"), revoked)
+    ClientResolver.loopbackIsRemote.withLockedValue { $0 = false }
+}
 Thread.sleep(forTimeInterval: 1)
 check("Body budget returns to zero after all requests", ProxyLimitsForTest.bufferedBytes == 0, "\(ProxyLimitsForTest.bufferedBytes) bytes held")
 check("WebSocket frame buffer returns to zero", ProxyLimitsForTest.webSocketPending == 0, "\(ProxyLimitsForTest.webSocketPending) bytes")

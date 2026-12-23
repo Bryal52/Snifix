@@ -127,7 +127,7 @@ final class UpstreamPool {
                 case .success(let channel):
                     // Checked on the address actually connected to: names like 127.0.0.1.nip.io
                     // or numbers like 2130706433 also land on loopback
-                    if self.remoteClient && ProxyLimits.isLoopback(address: channel.remoteAddress) {
+                    if self.remoteClient && ProxyLimits.isForbidden(for: channel.remoteAddress, proxyPort: self.engine.port) {
                         result.fail(UpstreamError.blockedDestination)
                         channel.close(promise: nil)
                         return

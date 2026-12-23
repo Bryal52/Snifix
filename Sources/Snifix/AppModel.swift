@@ -1406,7 +1406,11 @@ final class AppModel {
     private func save<T: Encodable>(_ value: T, _ name: String) {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        if let data = try? enc.encode(value) { try? data.write(to: supportDirectory.appendingPathComponent(name), options: .atomic) }
+        guard let data = try? enc.encode(value) else { return }
+        // Mocks may hold real answers: only this user reads them, wherever the folder's own permissions end up
+        let url = supportDirectory.appendingPathComponent(name)
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     private static func load<T: Decodable>(_ type: T.Type, _ name: String, in dir: URL) -> T? {

@@ -117,7 +117,10 @@ public final class ProxyEngine: @unchecked Sendable {
     }
     public var settings: ProxySettings {
         get { state.withLockedValue { $0.settings } }
-        set { state.withLockedValue { $0.settings = newValue } }
+        set {
+            state.withLockedValue { $0.settings = newValue }
+            closeDisallowed(newValue)
+        }
     }
     public var recording: Bool {
         get { state.withLockedValue { $0.recording } }
@@ -158,7 +161,17 @@ public final class ProxyEngine: @unchecked Sendable {
                 // Too many connections from one address (slowloris, scans) are refused right away
                 let address = channel.remoteAddress?.ipAddress ?? "?"
                 guard admit(address) else { return channel.close() }
-                channel.closeFuture.whenComplete { [self] _ in release(address) }
+                let remote = !ClientResolver.isThisMac(address)
+                if remote { remoteChannels.withLockedValue { $0[address, default: [:]][ObjectIdentifier(channel)] = channel } }
+                channel.closeFuture.whenComplete { [self] _ in
+                    release(address)
+                    if remote {
+                        remoteChannels.withLockedValue { c in
+                            c[address]?[ObjectIdentifier(channel)] = nil
+                            if c[address]?.isEmpty ?? false { c[address] = nil }
+                        }
+                    }
+                }
                 return channel.eventLoop.makeCompletedFuture {
                     try ProxyPipeline.installHTTP(on: channel, engine: self, scheme: "http", target: nil,
                                                   client: ClientResolver.resolve(channel: channel))
@@ -175,9 +188,19 @@ public final class ProxyEngine: @unchecked Sendable {
     // MARK: - Decisions used by the pipeline
 
     private let connections = NIOLockedValueBox<[String: Int]>([:])
+    private let remoteChannels = NIOLockedValueBox<[String: [ObjectIdentifier: Channel]]>([:])
+
+    /// Access is checked when a tunnel opens, so taking it away also closes the tunnels already open.
+    private func closeDisallowed(_ s: ProxySettings) {
+        if s.remoteAccess == .always { return }
+        let stale = remoteChannels.withLockedValue { c in
+            c.filter { s.remoteAccess == .never || !s.approvedClients.contains($0.key) }.flatMap { Array($0.value.values) }
+        }
+        for channel in stale { channel.close(promise: nil) }
+    }
 
     private func admit(_ address: String) -> Bool {
-        let local = address == "127.0.0.1" || address == "::1" || NetworkInfo.localAddresses().contains(address)
+        let local = ClientResolver.isThisMac(address)
         let s = settings
         let known = local || s.remoteAccess == .always || s.approvedClients.contains(address)
         let limit = local ? ProxyLimits.maxConnectionsLocal : known ? ProxyLimits.maxConnectionsAllowed : ProxyLimits.maxConnectionsUnknown
@@ -548,7 +571,7 @@ enum UpstreamError: Error {
         case .timeout: return "The server did not respond within 120 seconds"
         case .tooLarge: return "The response is larger than 256 MB — Snifix does not keep bodies this big"
         case .busy: return ProxyLimits.busy
-        case .blockedDestination: return "Other devices cannot reach this computer's localhost"
+        case .blockedDestination: return "Other devices cannot reach this computer's localhost or Snifix itself"
         }
     }
 }
@@ -643,6 +666,15 @@ enum ProxyLimits {
     static func isLoopback(address: SocketAddress?) -> Bool {
         guard let ip = address?.ipAddress?.lowercased() else { return false }
         return ip.hasPrefix("127.") || ip == "::1" || ip.hasPrefix("::ffff:127.") || ip == "0.0.0.0" || ip == "::"
+    }
+
+    /// Where another device's connection must not end up: this computer's localhost, or Snifix itself. Coming back
+    /// through the proxy's own address the device would look like this Mac and pass every check made for others.
+    static func isForbidden(for address: SocketAddress?, proxyPort: Int) -> Bool {
+        if isLoopback(address: address) { return true }
+        guard address?.port == proxyPort, var ip = address?.ipAddress?.lowercased() else { return false }
+        if ip.hasPrefix("::ffff:") { ip = String(ip.dropFirst(7)) }
+        return NetworkInfo.localAddresses().contains(ip)
     }
 
     static func refusal(_ message: String, status: Int = 403) -> ResponseData {
