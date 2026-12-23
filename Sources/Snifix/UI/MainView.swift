@@ -787,12 +787,41 @@ struct AndroidAntennas: Shape {
     }
 }
 
+/// Title of a sidebar section as an ordinary row, with its controls always visible. A real Section header gets a
+/// second arrow from macOS that appears only under the pointer, and collapsible(false) does not remove it.
+struct SidebarHeader<Controls: View>: View {
+    let title: String
+    @Binding var collapsed: Bool
+    @ViewBuilder var controls: Controls
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title).font(.system(size: 11, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { collapsed.toggle() }
+            controls
+            Button { collapsed.toggle() } label: {
+                Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 12, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(collapsed ? "Expand \(title)" : "Collapse \(title)")
+        }
+        .foregroundStyle(.secondary)
+        .selectionDisabled()
+    }
+}
+
 /// Proxyman-style tree: device → its apps → their domains, plus the device's domains.
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("sidebarExpanded") private var expandedRaw = "Mac"
     @UIState private var renaming: SidebarDevice?
     @AppStorage("devicesCollapsed") private var devicesCollapsed = false
+    @AppStorage("pinnedCollapsed") private var pinnedCollapsed = false
     @UIState private var renameText = ""
 
     var body: some View {
@@ -805,14 +834,32 @@ struct SidebarView: View {
                 }
             }
             if !model.pinnedHosts.isEmpty {
-                Section("Pinned") {
-                    ForEach(model.pinnedHosts, id: \.self) { h in
+                Section {
+                    SidebarHeader(title: "Pinned", collapsed: $pinnedCollapsed) { EmptyView() }
+                    ForEach(pinnedCollapsed ? [] : model.pinnedHosts, id: \.self) { h in
                         row(h, "globe", nil).tag(SidebarItem.host(h))
                             .contextMenu { Button("Unpin") { model.pinnedHosts.removeAll { $0 == h } } }
                     }
                 }
             }
             Section {
+                SidebarHeader(title: "Devices", collapsed: $devicesCollapsed) {
+                    Menu {
+                        Picker("Sort", selection: $model.sidebarSort) {
+                            ForEach(SidebarSort.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                        Divider()
+                        Button("Expand All") { expandAll(true) }
+                        Button("Collapse All") { expandAll(false) }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(Theme.gold)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                }
                 // With Mac capture off Snifix is for phones: its own Edit & Send requests stay in All Requests only
                 let devices = model.settings.macCapture ? model.deviceTree : model.deviceTree.filter { $0.key != "Mac" }
                 if devices.isEmpty && !devicesCollapsed {
@@ -827,41 +874,7 @@ struct SidebarView: View {
                             .rowTap { activate(.device(device.key), expanding: device.key) }
                     }
                 }
-            } header: {
-                HStack(spacing: 8) {
-                    Text("Devices")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture { devicesCollapsed.toggle() }
-                    // Both controls are always visible. The system's own section arrow shows up only under the
-                    // pointer, so it is turned off (collapsible(false)) and replaced with this one
-                    Menu {
-                        Picker("Sort", selection: $model.sidebarSort) {
-                            ForEach(SidebarSort.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                        Divider()
-                        Button("Expand All") { expandAll(true) }
-                        Button("Collapse All") { expandAll(false) }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Sort: \(model.sidebarSort.rawValue)")
-                    Button { devicesCollapsed.toggle() } label: {
-                        Image(systemName: devicesCollapsed ? "chevron.right" : "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .frame(width: 14, height: 16)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(devicesCollapsed ? "Show devices" : "Hide devices")
-                }
-                .padding(.trailing, 9) // in line with the request counts below
             }
-            .collapsible(false)
         }
         .listStyle(.sidebar)
         .alert("Device Name", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
