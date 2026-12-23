@@ -10,14 +10,15 @@ enum MapLocal {
             body = Data(action.body.utf8)
         case .file:
             let url = URL(fileURLWithPath: (action.path as NSString).expandingTildeInPath)
-            guard let data = try? Data(contentsOf: url) else { return missing(url.path) }
+            guard let data = contents(url) else { return missing(url.path) }
             body = data
             if headers["Content-Type"] == nil { headers.append(HTTPHeader("Content-Type", BodyCodec.mimeType(forExtension: url.pathExtension))) }
         case .directory:
             guard let url = fileInDirectory(rule: rule, request: request) else {
                 return missing((action.path as NSString).expandingTildeInPath + "/" + suffix(rule: rule, request: request))
             }
-            body = (try? Data(contentsOf: url)) ?? Data()
+            guard let data = contents(url) else { return missing(url.path) }
+            body = data
             headers.set("Content-Type", BodyCodec.mimeType(forExtension: url.pathExtension))
         }
         var response = ResponseData(statusCode: action.statusCode, headers: headers, body: body)
@@ -67,9 +68,17 @@ enum MapLocal {
         return nil
     }
 
+    /// An ordinary file up to the size Snifix carries (256 MB). Pipes and devices would never end.
+    private static func contents(_ url: URL) -> Data? {
+        let target = url.resolvingSymlinksInPath()
+        guard let v = try? target.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              v.isRegularFile == true, (v.fileSize ?? 0) <= ProxyLimits.maxBody else { return nil }
+        return try? Data(contentsOf: target)
+    }
+
     private static func missing(_ path: String) -> ResponseData {
         ResponseData(statusCode: 404, headers: [HTTPHeader("Content-Type", "text/plain; charset=utf-8")],
-                     body: Data("Snifix Map Local: file not found\n\(path)\n".utf8))
+                     body: Data("Snifix Map Local: file not found, not an ordinary file, or larger than 256 MB\n\(path)\n".utf8))
     }
 }
 

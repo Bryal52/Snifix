@@ -233,6 +233,12 @@ check("Map Local folder blocks ..", !out.contains("secret") || out.contains("not
 check("Map Local folder blocks symlinks out", !out.contains("\r\n\r\nsecret"), out)
 (out, _) = curl(["https://example.com/api/users/7"])
 check("Map Local folder blocks symlinks it would add .json to", !out.contains("\r\n\r\nsecret"), out)
+// A pipe never ends: reading one as a mock would hang the request
+let pipePath = mocks.appendingPathComponent("pipe.json").path
+mkfifo(pipePath, 0o600)
+let pipeStart = Date()
+(out, _) = curl(["https://example.com/api/pipe.json"])
+check("Map Local does not read pipes", out.contains("404") && Date().timeIntervalSince(pipeStart) < 5, String(out.prefix(200)))
 engine.rules.rules.removeAll { $0.name == "Folder" }
 
 // A script stuck in a loop is stopped instead of hanging requests
@@ -255,6 +261,23 @@ await engine.scripts.setLogHandler { line in logs.lock.withLock { logs.all.appen
 Thread.sleep(forTimeInterval: 0.3)
 check("Script console.log reaches Snifix", logs.lock.withLock { logs.all }.contains("[Log] seen GET"), "\(logs.lock.withLock { logs.all })")
 engine.rules.rules.removeAll { $0.name == "Log" }
+// A script that prints or allocates without end is cut off, and the request still goes through
+var flood = Rule(name: "Flood", kind: .script, matcher: RuleMatcher(pattern: "https://example.com/flood"))
+flood.script = "function onRequest(c,u,r){ for (let i = 0; i < 5000; i++) console.log('x'.repeat(50000)); return r; }"
+var hungry = Rule(name: "Hungry", kind: .script, matcher: RuleMatcher(pattern: "https://example.com/hungry"))
+hungry.script = "function onRequest(c,u,r){ let a = []; while (true) a.push(new Uint8Array(20000000).fill(1)); }"
+engine.rules.rules.insert(contentsOf: [flood, hungry], at: 0)
+logs.lock.withLock { logs.all = [] }
+(out, code) = curl(["https://example.com/flood"])
+Thread.sleep(forTimeInterval: 0.3)
+let flooded = logs.lock.withLock { logs.all }
+check("Script output is limited", code == 0 && flooded.count == 201 && flooded.allSatisfy { $0.count <= 4001 }, "\(flooded.count) lines")
+logs.lock.withLock { logs.all = [] }
+(out, code) = curl(["https://example.com/hungry"])
+Thread.sleep(forTimeInterval: 0.3)
+check("Script that takes too much memory is stopped", code == 0 && logs.lock.withLock { logs.all }.contains { $0.contains("stopped") },
+      "\(logs.lock.withLock { logs.all })")
+engine.rules.rules.removeAll { $0.name == "Flood" || $0.name == "Hungry" }
 
 // Map Local: an edited mock answers the very next request, and the app is told not to cache it
 var fresh = Rule(name: "Кэш", kind: .mapLocal, matcher: RuleMatcher(pattern: "https://example.com/fresh", includeSubpaths: false))
@@ -528,6 +551,22 @@ let harQuery = String(decoding: Export.har([queryFlow], redactSecrets: true), as
 check("HAR export removes tokens from the URL and form bodies",
       !harQuery.contains("url-secret") && !harQuery.contains("form-secret") && harQuery.contains("page=2") && harQuery.contains("user=alice"),
       String(harQuery.prefix(600)))
+
+var jsonFlow = tokenFlow
+jsonFlow.request.headers = [HTTPHeader("Content-Type", "application/json"), HTTPHeader("X-Device-Token", "json-secret-1"),
+                            HTTPHeader("Referer", "https://a.example/?access_token=json-secret-2&page=3")]
+jsonFlow.request.body = Data(#"{"login":"alice","password":"json-secret-3","code":7}"#.utf8)
+jsonFlow.response = ResponseData(statusCode: 200, headers: [HTTPHeader("Content-Type", "application/json")],
+                                 body: Data(#"{"data":{"accessToken":"json-secret-4","items":[{"refresh_token":"json-secret-5"}],"name":"visible"}}"#.utf8))
+let harJSON = String(decoding: Export.har([jsonFlow], redactSecrets: true), as: UTF8.self)
+check("HAR export removes tokens from JSON and unusual headers",
+      !harJSON.contains("json-secret") && harJSON.contains("alice") && harJSON.contains("visible") && harJSON.contains("page=3")
+      && harJSON.contains(#"\"code\" : 7"#), String(harJSON.prefix(1500)))
+let harFull = String(decoding: Export.har([jsonFlow]), as: UTF8.self)
+check("HAR without redaction keeps everything", (1...5).allSatisfy { harFull.contains("json-secret-\($0)") })
+check("Jira text has no tokens", !JiraReport.text(jsonFlow, mask: true).contains("json-secret-1"))
+check("A host with a dot at the end matches its rules", hostMatches("api.example.com.", ["*.example.com"]) && hostMatches("example.com.", ["example.com"])
+      && !hostMatches("badexample.com", ["*.example.com"]))
 
 // A gzip "bomb": 300 MB of zeros compressed to a few hundred KB is not unpacked past the limit
 let bombPath = dir.appendingPathComponent("bomb.gz").path

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import IOKit
 
@@ -44,12 +45,49 @@ final class AndroidBridge {
 
     func devices() -> [AndroidDevice] {
         guard adb != nil else { return [] }
-        return run(["devices", "-l"]).split(separator: "\n").dropFirst().compactMap { line in
+        // Asked every 2 seconds, so the running adb server is asked directly; the adb tool (a new process) is
+        // only started when there is no server yet, and it starts one
+        let list = askServer("host:devices-l") ?? run(["devices", "-l"])
+        return list.split(separator: "\n").filter { !$0.hasPrefix("List of devices") && !$0.hasPrefix("*") }.compactMap { line in
             let parts = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             guard parts.count >= 2 else { return nil }
             let model = parts.first { $0.hasPrefix("model:") }.map { String($0.dropFirst(6)).replacingOccurrences(of: "_", with: " ") }
             return AndroidDevice(serial: parts[0], state: parts[1], model: model ?? parts[0])
         }
+    }
+
+    /// One request to the adb server on this Mac: "<4 hex digits: length><request>" → "OKAY<length><answer>".
+    private func askServer(_ request: String) -> String? {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var wait = timeval(tv_sec: 1, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = in_port_t(5037).bigEndian
+        address.sin_addr.s_addr = in_addr_t(INADDR_LOOPBACK).bigEndian
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard connected == 0 else { return nil }
+        let message = Array((String(format: "%04x", request.utf8.count) + request).utf8)
+        guard send(fd, message, message.count, 0) == message.count else { return nil }
+        func read(_ count: Int) -> String? {
+            var bytes = [UInt8](repeating: 0, count: count)
+            var have = 0
+            while have < count {
+                let n = bytes.withUnsafeMutableBytes { recv(fd, $0.baseAddress! + have, count - have, 0) }
+                guard n > 0 else { return nil }
+                have += n
+            }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        guard read(4) == "OKAY", let size = read(4).flatMap({ Int($0, radix: 16) }) else { return nil }
+        return size == 0 ? "" : read(size)
     }
 
     func connect(_ serial: String, port: Int) -> Bool {

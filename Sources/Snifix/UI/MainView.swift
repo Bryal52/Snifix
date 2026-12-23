@@ -708,7 +708,6 @@ struct StatusBar: View {
             }
             Spacer()
             Text("\(model.visibleRows.count) of \(model.rows.count)").monospacedDigit()
-                .contentTransition(.numericText())
             BugReportButton()
             DonateButton(isPresented: Binding(get: { model.showDonate }, set: { model.showDonate = $0 }))
         }
@@ -719,7 +718,6 @@ struct StatusBar: View {
         .background(Theme.surface.opacity(0.6))
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.iPhonesOnUSB)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.androidDevices)
-        .animation(.default, value: model.rows.count)
     }
 }
 

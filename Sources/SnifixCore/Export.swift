@@ -42,8 +42,49 @@ public enum Export {
     /// HTTP Archive 1.2, readable by browsers' devtools, Charles, Proxyman and others.
     static let secretHeaders: Set<String> = ["authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token"]
 
+    static let removed = "[removed by Snifix]"
+
+    /// The usual ones, and any other header named like a token (X-Access-Token, Device-Secret, X-Session-Id…).
+    static func isSecretHeader(_ name: String) -> Bool {
+        let n = name.lowercased().replacingOccurrences(of: "_", with: "-")
+        return secretHeaders.contains(n) || ["token", "secret", "password", "apikey", "api-key", "session", "signature",
+                                             "credential", "authorization", "jwt"].contains { n.contains($0) }
+    }
+
+    /// Header value for an export: secrets blanked, token parameters taken out of addresses.
+    static func safeValue(_ h: HTTPHeader) -> String {
+        if isSecretHeader(h.name) { return removed }
+        return ["location", "referer", "content-location"].contains(h.name.lowercased()) ? redactURL(h.value) : h.value
+    }
+
     static func redact(_ headers: [HTTPHeader], _ on: Bool) -> [[String: String]] {
-        headers.map { ["name": $0.name, "value": on && secretHeaders.contains($0.name.lowercased()) ? "[removed by Snifix]" : $0.value] }
+        headers.map { ["name": $0.name, "value": on ? safeValue($0) : $0.value] }
+    }
+
+    /// Narrower than for addresses: in JSON "code", "state" or "key" are ordinary fields.
+    private static func isSecretField(_ name: String) -> Bool {
+        let n = name.lowercased().replacingOccurrences(of: "-", with: "_")
+        if ["jwt", "otp", "pin", "pwd", "pass", "cvv", "cvc", "cvv2", "auth", "authorization", "sid"].contains(n) { return true }
+        return ["token", "secret", "password", "passwd", "apikey", "api_key", "credential", "signature", "session_id", "sessionid"]
+            .contains { n.contains($0) }
+    }
+
+    /// JSON text with the values of token and password fields blanked; nil when there is nothing to hide or it is not JSON.
+    static func redactJSON(_ data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        var changed = false
+        func clean(_ value: Any, secret: Bool) -> Any {
+            if let o = value as? [String: Any] {
+                return Dictionary(uniqueKeysWithValues: o.map { ($0.key, clean($0.value, secret: secret || isSecretField($0.key))) })
+            }
+            if let a = value as? [Any] { return a.map { clean($0, secret: secret) } }
+            guard secret, !(value is NSNull) else { return value }
+            changed = true
+            return removed
+        }
+        let out = clean(json, secret: false)
+        guard changed, let d = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return String(decoding: d, as: UTF8.self)
     }
 
     /// Query and form parameters that usually carry tokens or passwords (access_token, api_key, sig, password…).
@@ -71,11 +112,12 @@ public enum Export {
     }
 
     /// With `redactSecrets` the Authorization, Cookie and similar headers are blanked out,
-    /// and so are token-like parameters in the URL and in form bodies.
+    /// and so are token-like parameters in the URL, in form bodies and in JSON.
     static func postText(_ r: RequestData, _ redact: Bool) -> String {
         let text = String(decoding: r.body, as: UTF8.self)
         let form = (r.headers["Content-Type"] ?? "").lowercased().hasPrefix("application/x-www-form-urlencoded")
-        return redact && form ? redactParameters(text) : text
+        guard redact else { return text }
+        return form ? redactParameters(text) : redactJSON(BodyCodec.decoded(r.body, headers: r.headers)) ?? text
     }
 
     public static func har(_ flows: [FlowData], redactSecrets: Bool = false) -> Data {
@@ -100,13 +142,13 @@ public enum Export {
             ]
             if let res = f.response {
                 let body = BodyCodec.decoded(res.body, headers: res.headers)
-                let text = String(data: body, encoding: .utf8)
+                let text = (redactSecrets ? redactJSON(body) : nil) ?? String(data: body, encoding: .utf8)
                 var content: [String: Any] = ["size": body.count, "mimeType": res.headers["Content-Type"] ?? ""]
                 if let text { content["text"] = text } else { content["text"] = body.base64EncodedString(); content["encoding"] = "base64" }
                 entry["response"] = [
                     "status": res.statusCode, "statusText": res.reason, "httpVersion": res.version,
                     "headers": redact(res.headers, redactSecrets),
-                    "cookies": [], "content": content, "redirectURL": res.headers["Location"] ?? "",
+                    "cookies": [], "content": content, "redirectURL": res.headers["Location"].map { redactSecrets ? redactURL($0) : $0 } ?? "",
                     "headersSize": -1, "bodySize": res.body.count,
                 ] as [String: Any]
             } else {

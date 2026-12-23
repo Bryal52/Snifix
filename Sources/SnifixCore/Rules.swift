@@ -164,12 +164,14 @@ public struct RulesDocument: Codable, Sendable {
 
     /// Rules that are on and whose group (if any) is on, in list order.
     public func activeRules(_ kind: RuleKind) -> [Rule] {
-        let off = Set(groups.filter { !$0.enabled }.map(\.id))
-        return rules.filter { $0.kind == kind && $0.enabled && !($0.groupID.map(off.contains) ?? false) }
+        // Called several times per request: with no rule of this kind nothing is built
+        rules.filter { r in
+            r.kind == kind && r.enabled && !(r.groupID.map { id in groups.contains { $0.id == id && !$0.enabled } } ?? false)
+        }
     }
 }
 
-/// Compiled matchers; rebuilt each time the rules change.
+/// Compiled matchers, kept by pattern.
 public final class PatternCache: @unchecked Sendable {
     private var cache: [String: NSRegularExpression] = [:]
     private let lock = NSLock()
@@ -190,6 +192,8 @@ public final class PatternCache: @unchecked Sendable {
             source = "^" + p + "$"
         }
         let r = try? NSRegularExpression(pattern: source, options: [.caseInsensitive])
+        // Every keystroke in a pattern field is a new pattern
+        if cache.count >= 500 { cache.removeAll() }
         cache[key] = r
         return r
     }
@@ -215,8 +219,14 @@ extension RuleMatcher {
     }
 }
 
+private extension String {
+    func trimmingSuffix(_ s: String) -> String { count > s.count && hasSuffix(s) ? String(dropLast(s.count)) : self }
+}
+
 public func hostMatches(_ host: String, _ patterns: [String]) -> Bool {
-    let h = host.lowercased()
+    guard !patterns.isEmpty else { return false }
+    // "example.com." is the same host as "example.com"
+    let h = host.lowercased().trimmingSuffix(".")
     return patterns.contains { raw in
         let p = raw.trimmingCharacters(in: .whitespaces).lowercased()
         if p.isEmpty { return false }

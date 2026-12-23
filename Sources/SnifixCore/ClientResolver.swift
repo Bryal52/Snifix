@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import NIOConcurrencyHelpers
 import NIOCore
 import SystemConfiguration
 
@@ -17,7 +18,7 @@ public enum ClientResolver {
                 info.deviceName = "Android"
                 return info
             }
-            // The .app bundle when there is one, else the executable (its icon is still shown)
+            // The .app bundle when there is one, else the executable (shown in the request details)
             info.bundlePath = path.flatMap(outermostBundle) ?? path
             info.appName = path.flatMap(outermostBundle).map { ($0 as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "") }
                 ?? path.map { ($0 as NSString).lastPathComponent }
@@ -92,8 +93,19 @@ public enum ClientResolver {
 }
 
 public enum NetworkInfo {
-    /// IPv4 addresses of this Mac's interfaces (excluding loopback).
-    public static func localAddresses() -> [String] {
+    private static let cachedLocal = NIOLockedValueBox<(until: TimeInterval, list: Set<String>)>((0, []))
+
+    /// IPv4 addresses of this Mac's interfaces (excluding loopback). Asked for every connection,
+    /// so the answer is kept for 2 seconds.
+    public static func localAddresses() -> Set<String> {
+        let now = ProcessInfo.processInfo.systemUptime
+        return cachedLocal.withLockedValue { c in
+            if now >= c.until { c = (now + 2, Set(readLocalAddresses())) }
+            return c.list
+        }
+    }
+
+    private static func readLocalAddresses() -> [String] {
         var result: [String] = []
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return [] }

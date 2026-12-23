@@ -32,6 +32,9 @@ public actor ScriptRunner {
         case .timedOut:
             emit("[\(c.ruleName)] Error: stopped after \(Int(Self.timeLimit)) s — the script took too long, the request went on unchanged")
             return nil
+        case .tooMuchMemory:
+            emit("[\(c.ruleName)] Error: stopped — the script took more than 1.5 GB of memory, the request went on unchanged")
+            return nil
         case .failed:
             emit("[\(c.ruleName)] Error: the script process stopped, the request went on unchanged")
             return nil
@@ -58,7 +61,9 @@ struct ScriptReply: Codable {
 
 /// The helper process and the pipes to it. Calls go one at a time, as JavaScriptCore ran them before.
 final class ScriptHost: @unchecked Sendable {
-    enum Outcome { case reply(Data), timedOut, failed }
+    enum Outcome { case reply(Data), timedOut, tooMuchMemory, failed }
+    /// A script that takes more memory than this is stopped, like one that runs too long.
+    static let memoryLimit: UInt64 = 1_500_000_000
 
     private let queue = DispatchQueue(label: "Snifix scripts")
     private var process: Process?
@@ -67,7 +72,7 @@ final class ScriptHost: @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: Int?
     private var counter = 0
-    private var killed = false
+    private var killed: Outcome?
 
     init() {
         // A helper that was stopped must not take Snifix down when a write reaches its closed pipe
@@ -81,21 +86,37 @@ final class ScriptHost: @unchecked Sendable {
     private func run(_ data: Data, _ timeout: TimeInterval) -> Outcome {
         guard let p = running(), let toWorker, let fromWorker else { return .failed }
         guard ScriptFrames.write(data, to: toWorker) else { stop(); return .failed }
-        let id: Int = lock.withLock { counter += 1; waiting = counter; killed = false; return counter }
+        let id: Int = lock.withLock { counter += 1; waiting = counter; killed = nil; return counter }
         let pid = p.processIdentifier
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
-            guard let self else { return }
-            self.lock.withLock {
-                guard self.waiting == id else { return }
-                self.killed = true
-                kill(pid, SIGKILL)
-            }
-        }
+        watch(id, pid, until: .now() + timeout)
         let reply = ScriptFrames.read(from: fromWorker)
-        let wasKilled: Bool = lock.withLock { waiting = nil; return killed }
-        if let reply, !wasKilled { return .reply(reply) }
+        let wasKilled: Outcome? = lock.withLock { waiting = nil; return killed }
+        if let reply, wasKilled == nil { return .reply(reply) }
         stop()
-        return wasKilled ? .timedOut : .failed
+        return wasKilled ?? .failed
+    }
+
+    /// Looks at the helper every 0.1 s while a call runs: ends it at the time limit or past the memory limit.
+    private func watch(_ id: Int, _ pid: pid_t, until end: DispatchTime) {
+        DispatchQueue.global().asyncAfter(deadline: min(end, .now() + 0.1)) { [weak self] in
+            guard let self else { return }
+            let again: Bool = self.lock.withLock {
+                guard self.waiting == id else { return false }
+                if .now() >= end { self.killed = .timedOut } else if Self.memory(pid) > Self.memoryLimit { self.killed = .tooMuchMemory }
+                else { return true }
+                kill(pid, SIGKILL)
+                return false
+            }
+            if again { self.watch(id, pid, until: end) }
+        }
+    }
+
+    private static func memory(_ pid: pid_t) -> UInt64 {
+        var info = rusage_info_v2()
+        let ok = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+        }
+        return ok == 0 ? info.ri_phys_footprint : 0
     }
 
     private func running() -> Process? {
@@ -176,6 +197,13 @@ public enum ScriptWorker {
 final class ScriptContexts {
     private var contexts: [String: JSContext] = [:]
     private var logs: [String] = []
+    /// Lines one call may print, and the length of each: a loop of console.log must not fill the memory.
+    private static let maxLines = 200, maxLine = 4000
+
+    private func addLog(_ line: String) {
+        if logs.count < Self.maxLines { logs.append(line.count > Self.maxLine ? line.prefix(Self.maxLine) + "…" : line) }
+        else if logs.count == Self.maxLines { logs.append("… more lines were dropped") }
+    }
 
     func run(_ call: ScriptCall) -> ScriptReply {
         logs = []
@@ -198,14 +226,14 @@ final class ScriptContexts {
         let log: @convention(block) (JSValue) -> Void = { [weak self] value in
             let text = value.isObject ? (value.toObject().flatMap { try? JSONSerialization.data(withJSONObject: $0) }
                 .map { String(decoding: $0, as: UTF8.self) } ?? value.toString() ?? "") : value.toString() ?? ""
-            self?.logs.append("[\(name)] \(text)")
+            self?.addLog("[\(name)] \(text)")
         }
         let console = JSValue(newObjectIn: c)
         console?.setObject(log, forKeyedSubscript: "log" as NSString)
         console?.setObject(log, forKeyedSubscript: "error" as NSString)
         c.setObject(console, forKeyedSubscript: "console" as NSString)
         c.exceptionHandler = { [weak self] _, exception in
-            self?.logs.append("[\(name)] Error: \(exception?.toString() ?? "?")")
+            self?.addLog("[\(name)] Error: \(exception?.toString() ?? "?")")
         }
         c.evaluateScript(call.script)
         contexts[key] = c

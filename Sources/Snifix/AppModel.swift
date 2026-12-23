@@ -32,6 +32,8 @@ struct FlowRow: Identifiable, Hashable {
     var errorText: String
     /// "h2", "h1" or "h2→h1" when the client and the server use different versions.
     var protocolName: String
+    /// Lowercased text the search field looks in, so typing does not rebuild it for every row.
+    let searchText: String
 
     init(_ f: FlowData) {
         id = f.id
@@ -67,6 +69,7 @@ struct FlowRow: Identifiable, Hashable {
         case .completed: statusText = f.response.map { "\($0.statusCode)" } ?? "—"
         }
         if f.isWebSocket && f.response?.statusCode == 101 { statusText = f.completedAt == nil ? "WebSocket" : "WS closed" }
+        searchText = "\(method) \(url) \(statusCode) \(note)".lowercased()
     }
 }
 
@@ -215,9 +218,34 @@ final class FlowBuffer: FlowSink, @unchecked Sendable {
     }
     func drain() -> [FlowData] {
         lock.withLock {
+            if pending.isEmpty { return [] }
             let out = pending.values.sorted { $0.id < $1.id }
             pending.removeAll(keepingCapacity: true)
             return out
+        }
+    }
+}
+
+/// Host patterns ("*.example.com" or an exact name) prepared once for checking many hosts.
+struct HostSet {
+    private var exact = Set<String>()
+    private var bases = Set<String>()
+
+    init(_ patterns: [String]) {
+        for raw in patterns {
+            let p = raw.trimmingCharacters(in: .whitespaces).lowercased()
+            if p.hasPrefix("*.") { bases.insert(String(p.dropFirst(2))) } else if !p.isEmpty { exact.insert(p) }
+        }
+    }
+
+    func contains(_ host: String) -> Bool {
+        var rest = Substring(host.lowercased())
+        if exact.contains(String(rest)) { return true }
+        // a.b.example.com, b.example.com, example.com, com
+        while true {
+            if bases.contains(String(rest)) { return true }
+            guard let dot = rest.firstIndex(of: ".") else { return false }
+            rest = rest[rest.index(after: dot)...]
         }
     }
 }
@@ -262,11 +290,13 @@ final class AppModel {
 
     // Flows
     private(set) var rows: [FlowRow] = []
-    private var rowIndex: [Int: Int] = [:]
+    @ObservationIgnored private var rowIndex: [Int: Int] = [:]
+    /// Running totals behind the sidebar, kept up to date row by row.
+    @ObservationIgnored private var totals: [String: DeviceTotals] = [:]
     private(set) var flows: [Int: FlowData] = [:]
     /// Body bytes held by each flow and in total, for the memory limit.
-    private var bodyBytes: [Int: Int] = [:]
-    private var storedBodyBytes = 0
+    @ObservationIgnored private var bodyBytes: [Int: Int] = [:]
+    @ObservationIgnored private var storedBodyBytes = 0
     private(set) var visibleRows: [FlowRow] = []
     var selection: Set<Int> = [] { didSet { if selection.count == 1 { focusedID = selection.first } } }
     var focusedID: Int?
@@ -274,7 +304,7 @@ final class AppModel {
     // Filters
     var search = "" { didSet { refreshVisible() } }
     /// Search also looks inside request and response bodies (and highlights matches there).
-    var searchBodies = false { didSet { refreshVisible() } }
+    var searchBodies = false { didSet { if !searchBodies { dropBodyTexts() }; refreshVisible() } }
     var starredOnly = false { didSet { refreshVisible() } }
     /// Two requests picked for Compare, and the request whose note is being edited.
     var comparePair: ComparePair?
@@ -294,12 +324,16 @@ final class AppModel {
         "*.branch.io", "*.onesignal.com",
     ]
     /// Decoded, lowercased bodies for body search, built on first use.
-    private var bodyTextCache: [Int: String] = [:]
+    @ObservationIgnored private var bodyTextCache: [Int: String] = [:]
+    @ObservationIgnored private var bodyTextBytes = 0
+    /// The cache is emptied past this size; the texts are decoded again when needed.
+    private static let bodyTextLimit = 128 * 1_048_576
     /// Check Responses: flag requests whose answer looks wrong (error fields, 4xx/5xx/999, broken JSON).
     var checkResponses = UserDefaults.standard.bool(forKey: "checkResponses") {
         didSet { UserDefaults.standard.set(checkResponses, forKey: "checkResponses") }
     }
-    private var problemCache: [Int: String?] = [:]
+    // Not observed: it is filled while the list draws, and each write would redraw every row
+    @ObservationIgnored private var problemCache: [Int: String?] = [:]
     /// Feature flag: Copy for Jira hides card numbers and phones (on unless switched off in Settings).
     var maskInJira = UserDefaults.standard.object(forKey: "maskInJira") as? Bool ?? true {
         didSet { UserDefaults.standard.set(maskInJira, forKey: "maskInJira") }
@@ -326,7 +360,7 @@ final class AppModel {
     private let pacFlag = Flag()
     /// Encrypted log of what Snifix did (Help → Show Log). Only counts and kinds, never traffic, addresses or names.
     let log: AppLog
-    private var traffic = TrafficCount()
+    @ObservationIgnored private var traffic = TrafficCount()
     var rules: RulesDocument { didSet { engine.rules = rules; scheduleRulesSave() } }
 
     /// Devices that refuse the Snifix certificate everywhere: address → "iPhone" / "Android" / nil.
@@ -342,9 +376,8 @@ final class AppModel {
     var breakpoints: [PendingBreakpoint] = []
     var scriptLog: [String] = []
     var toast: Toast?
-    var flowsPerSecond: [Int] = Array(repeating: 0, count: 40)
-    private var rulesSaveTask: Task<Void, Never>?
-    private var tick = 0
+    @ObservationIgnored private var rulesSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var tick = 0
 
     private init() {
         let fm = FileManager.default
@@ -448,12 +481,13 @@ final class AppModel {
         }
         // Without a trusted certificate every HTTPS site on the Mac would break, so wait for it
         if proxyError == nil && settings.macCapture && settings.enableSystemProxyOnLaunch && caTrustedOnMac { setSystemProxy(true) }
+        // The tolerances let macOS wake the processor for several timers at once
         Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.drain() }
-        }
+        }.tolerance = 0.03
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollDevices() }
-        }
+        }.tolerance = 0.4
         pollDevices()
     }
 
@@ -510,13 +544,11 @@ final class AppModel {
     private func drain() {
         let updates = buffer.drain()
         tick += 1
-        if tick % 7 == 0 {
-            flowsPerSecond.removeFirst()
-            flowsPerSecond.append(0)
-        }
         if tick % 67 == 0 { writeTraffic() }
         guard !updates.isEmpty else { return }
-        var newCount = 0
+        var changed: [FlowRow] = []
+        changed.reserveCapacity(updates.count)
+        var summariesChanged = false
         for update in updates {
             // The engine knows nothing of stars and notes: keep the user's
             var f = update
@@ -531,18 +563,27 @@ final class AppModel {
             store(f)
             let row = FlowRow(f)
             if let i = rowIndex[f.id] {
+                let old = rows[i]
+                if old.host != row.host || old.deviceKey != row.deviceKey || old.deviceName != row.deviceName {
+                    totals[old.deviceKey]?.remove(old)
+                    totals[row.deviceKey, default: DeviceTotals()].add(row)
+                    summariesChanged = true
+                }
                 rows[i] = row
             } else {
                 rowIndex[f.id] = rows.count
                 rows.append(row)
-                newCount += 1
+                totals[row.deviceKey, default: DeviceTotals()].add(row)
+                summariesChanged = true
             }
+            changed.append(row)
         }
-        flowsPerSecond[flowsPerSecond.count - 1] += newCount
-        if rows.count > settings.maxFlows { trim(to: settings.maxFlows) }
+        let trimmed = rows.count > settings.maxFlows
+        // A full list gives up 5% at once: removing a few old rows on every update meant going over all of it each time
+        if trimmed { trim(to: settings.maxFlows - settings.maxFlows / 20) }
         enforceBodyLimit()
-        rebuildSummaries()
-        refreshVisible()
+        if summariesChanged { publishSummaries() }
+        if trimmed { refreshVisible() } else { updateVisible(changed) }
     }
 
     /// Traffic goes into the log as totals for about 10 seconds: no line per request and nothing about what was in them.
@@ -574,13 +615,16 @@ final class AppModel {
 
     private func trim(to count: Int) {
         let drop = rows.count - count
-        for r in rows.prefix(drop) { forget(r.id) }
+        for r in rows.prefix(drop) {
+            forget(r.id)
+            totals[r.deviceKey]?.remove(r)
+        }
         rows.removeFirst(drop)
         reindex()
     }
 
     private func store(_ f: FlowData) {
-        bodyTextCache[f.id] = nil
+        dropBodyText(f.id)
         problemCache[f.id] = nil
         let size = f.request.body.count + (f.response?.body.count ?? 0) + f.webSocketMessages.reduce(0) { $0 + $1.payload.count }
         storedBodyBytes += size - (bodyBytes.updateValue(size, forKey: f.id) ?? 0)
@@ -588,7 +632,7 @@ final class AppModel {
     }
 
     private func forget(_ id: Int) {
-        bodyTextCache[id] = nil
+        dropBodyText(id)
         problemCache[id] = nil
         flows.removeValue(forKey: id)
         storedBodyBytes -= bodyBytes.removeValue(forKey: id) ?? 0
@@ -637,24 +681,41 @@ final class AppModel {
         for (i, r) in rows.enumerated() { rowIndex[r.id] = i }
     }
 
-    private func rebuildSummaries() {
-        struct Acc { var count = 0; var last = Date.distantPast; var names: [String: Int] = [:]
-            var hosts: [String: (Int, Date)] = [:] }
-        var acc: [String: Acc] = [:]
-        for r in rows {
-            var d = acc[r.deviceKey] ?? Acc()
-            d.count += 1
-            d.last = max(d.last, r.startedAt)
-            d.names[r.deviceName, default: 0] += 1
-            let h = d.hosts[r.host] ?? (0, .distantPast)
-            d.hosts[r.host] = (h.0 + 1, max(h.1, r.startedAt))
-            acc[r.deviceKey] = d
+    /// Requests per device and domain.
+    private struct DeviceTotals {
+        var count = 0
+        var last = Date.distantPast
+        var names: [String: Int] = [:]
+        var hosts: [String: (Int, Date)] = [:]
+
+        mutating func add(_ r: FlowRow) {
+            count += 1
+            last = max(last, r.startedAt)
+            names[r.deviceName, default: 0] += 1
+            let h = hosts[r.host] ?? (0, .distantPast)
+            hosts[r.host] = (h.0 + 1, max(h.1, r.startedAt))
         }
+
+        mutating func remove(_ r: FlowRow) {
+            count -= 1
+            if let n = names[r.deviceName] { names[r.deviceName] = n > 1 ? n - 1 : nil }
+            if let h = hosts[r.host] { hosts[r.host] = h.0 > 1 ? (h.0 - 1, h.1) : nil }
+        }
+    }
+
+    /// Counts everything again; used when many rows change at once.
+    private func rebuildSummaries() {
+        totals.removeAll(keepingCapacity: true)
+        for r in rows { totals[r.deviceKey, default: DeviceTotals()].add(r) }
+        publishSummaries()
+    }
+
+    private func publishSummaries() {
+        let android = androidDevices.filter(\.proxied)
         let leaves = { (m: [String: (Int, Date)]) in self.sorted(m.map { SidebarLeaf(name: $0.key, count: $0.value.0, last: $0.value.1) }) }
-        var tree: [SidebarDevice] = acc.map { key, d in
+        var tree: [SidebarDevice] = totals.filter { $0.value.count > 0 }.map { key, d in
             // Name devices by what most of their requests say (User-Agent), plus the address
             let name = d.names.filter { $0.key != "Device" }.max { $0.value < $1.value }?.key ?? d.names.keys.first ?? "Device"
-            let android = androidDevices.filter(\.proxied)
             let label: String
             let detail: String
             if key == "Mac" { label = "This Mac"; detail = "" }
@@ -675,12 +736,12 @@ final class AppModel {
             case .recent: return a.last > b.last
             }
         }
-        deviceTree = tree
+        if tree != deviceTree { deviceTree = tree }
     }
 
     private func sorted(_ list: [SidebarLeaf]) -> [SidebarLeaf] {
         switch sidebarSort {
-        case .name: return list.sorted { Self.hostSortKey($0.name) < Self.hostSortKey($1.name) }
+        case .name: return list.map { (Self.hostSortKey($0.name), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
         case .count: return list.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
         case .recent: return list.sorted { $0.last > $1.last }
         }
@@ -699,28 +760,69 @@ final class AppModel {
         return "network"
     }
 
-    func refreshVisible() {
-        let terms = search.lowercased().split(separator: " ").map(String.init)
-        var out = rows.filter { r in
-            switch sidebar ?? .all {
-            case .all: break
-            case .pinned: if !pinnedHosts.contains(r.host) { return false }
-            case .device(let d): if r.deviceKey != d { return false }
-            case .deviceHost(let d, let h): if r.deviceKey != d || r.host != h { return false }
-            case .host(let h): if r.host != h { return false }
-            }
-            if !category.matches(r) { return false }
-            if statusFilter != .all && !statusFilter.matches(r.statusCode) { return false }
-            if starredOnly && !r.starred { return false }
-            if hideNoise && isNoise(r.host) { return false }
-            if terms.isEmpty { return true }
-            let hay = "\(r.method) \(r.url) \(r.statusCode) \(r.note)".lowercased()
-            if terms.allSatisfy({ hay.contains($0) }) { return true }
-            guard searchBodies else { return false }
-            let body = bodyText(r.id)
-            return terms.allSatisfy { body.contains($0) }
+    /// The filters as they are now, with the parts that do not depend on the row worked out once.
+    private struct RowFilter {
+        let terms: [String]
+        let noise: HostSet?
+        let pinned: Set<String>
+    }
+
+    private func currentFilter() -> RowFilter {
+        RowFilter(terms: search.lowercased().split(separator: " ").map(String.init),
+                  noise: hideNoise ? HostSet(noiseHosts) : nil, pinned: Set(pinnedHosts))
+    }
+
+    private func shows(_ r: FlowRow, _ filter: RowFilter) -> Bool {
+        switch sidebar ?? .all {
+        case .all: break
+        case .pinned: if !filter.pinned.contains(r.host) { return false }
+        case .device(let d): if r.deviceKey != d { return false }
+        case .deviceHost(let d, let h): if r.deviceKey != d || r.host != h { return false }
+        case .host(let h): if r.host != h { return false }
         }
-        out.sort(using: sortOrder)
+        if !category.matches(r) { return false }
+        if statusFilter != .all && !statusFilter.matches(r.statusCode) { return false }
+        if starredOnly && !r.starred { return false }
+        if let noise = filter.noise, noise.contains(r.host) { return false }
+        if filter.terms.isEmpty || filter.terms.allSatisfy({ r.searchText.contains($0) }) { return true }
+        guard searchBodies else { return false }
+        let body = bodyText(r.id)
+        return filter.terms.allSatisfy { body.contains($0) }
+    }
+
+    private static let newestFirst = [KeyPathComparator(\FlowRow.id, order: .reverse)]
+
+    func refreshVisible() {
+        let filter = currentFilter()
+        var out = rows.filter { shows($0, filter) }
+        if sortOrder == Self.newestFirst { out.sort { $0.id > $1.id } } else { out.sort(using: sortOrder) }
+        visibleRows = out
+    }
+
+    /// New and changed rows only: in the usual order (newest first) the rest of the list stays as it is.
+    private func updateVisible(_ changed: [FlowRow]) {
+        guard sortOrder == Self.newestFirst else { refreshVisible(); return }
+        let filter = currentFilter()
+        var out = visibleRows
+        var added: [FlowRow] = []
+        var touched = false
+        for r in changed {
+            // Position of the row, or where it would go (ids go down)
+            var low = 0, high = out.count
+            while low < high {
+                let mid = (low + high) / 2
+                if out[mid].id > r.id { low = mid + 1 } else { high = mid }
+            }
+            let present = low < out.count && out[low].id == r.id
+            switch (present, shows(r, filter)) {
+            case (true, true): if out[low] != r { out[low] = r; touched = true }
+            case (true, false): out.remove(at: low); touched = true
+            case (false, true): if low == 0 { added.append(r) } else { out.insert(r, at: low) }; touched = true
+            case (false, false): break
+            }
+        }
+        guard touched else { return }
+        if !added.isEmpty { out.insert(contentsOf: added.sorted { $0.id > $1.id }, at: 0) }
         visibleRows = out
     }
 
@@ -728,7 +830,7 @@ final class AppModel {
         rows.removeAll()
         rowIndex.removeAll()
         flows.removeAll()
-        bodyTextCache.removeAll()
+        dropBodyTexts()
         problemCache.removeAll()
         bodyBytes.removeAll()
         storedBodyBytes = 0
@@ -747,17 +849,19 @@ final class AppModel {
         var t = text(f.request.body, f.request.headers)
         if let r = f.response { t += "\n" + text(r.body, r.headers) }
         t = t.lowercased()
+        if bodyTextBytes > Self.bodyTextLimit { dropBodyTexts() }
         bodyTextCache[id] = t
+        bodyTextBytes += t.utf8.count
         return t
     }
 
-    func isNoise(_ host: String) -> Bool {
-        let h = host.lowercased()
-        return noiseHosts.contains { raw in
-            let p = raw.trimmingCharacters(in: .whitespaces).lowercased()
-            if p.hasPrefix("*.") { let base = String(p.dropFirst(2)); return h == base || h.hasSuffix("." + base) }
-            return !p.isEmpty && h == p
-        }
+    private func dropBodyText(_ id: Int) {
+        if let t = bodyTextCache.removeValue(forKey: id) { bodyTextBytes -= t.utf8.count }
+    }
+
+    private func dropBodyTexts() {
+        bodyTextCache.removeAll()
+        bodyTextBytes = 0
     }
 
     func hideDomain(_ host: String) {
@@ -1074,6 +1178,7 @@ final class AppModel {
             }
             let newlyConnected = list.filter { $0.proxied && !known.contains($0.serial) }
             let found = list
+            let address = NetworkInfo.primaryAddress() ?? "127.0.0.1"
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 if iphones != self.iPhonesOnUSB {
@@ -1088,8 +1193,12 @@ final class AppModel {
                 }
                 if !newlyConnected.isEmpty { self.log.write("Android over USB connected: \(newlyConnected.count)") }
                 for d in newlyConnected { self.showToast("\(d.model): traffic goes over USB", symbol: "cable.connector") }
-                self.androidDevices = found
-                self.localAddress = NetworkInfo.primaryAddress() ?? "127.0.0.1"
+                // Only real changes are written: each write redraws every view that shows them
+                if self.androidDevices != found {
+                    self.androidDevices = found
+                    self.publishSummaries()
+                }
+                if self.localAddress != address { self.localAddress = address }
             }
         }
     }

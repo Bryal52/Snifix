@@ -103,7 +103,7 @@ public enum JiraReport {
 
     /// Authorization, cookies and API keys never go into a report.
     private static func headers(_ list: [HTTPHeader]) -> String {
-        list.map { h in "\(h.name): \(Export.secretHeaders.contains(h.name.lowercased()) ? "[removed by Snifix]" : h.value)" }
+        list.map { h in "\(h.name): \(Export.safeValue(h))" }
             .joined(separator: "\n")
     }
 

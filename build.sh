@@ -10,6 +10,10 @@ APP=dist/Snifix.app
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Snifix "$APP/Contents/MacOS/Snifix"
+# Symbol names are half of the file and the app does not need them. The full copy stays in dist/ for reading
+# crash reports: atos -o dist/Snifix-$VERSION.symbols -l <load address> <address>
+cp .build/release/Snifix "dist/Snifix-$VERSION.symbols"
+strip -rSTx "$APP/Contents/MacOS/Snifix"
 
 # App icon from the logo
 ICONSET=dist/AppIcon.iconset

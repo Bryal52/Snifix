@@ -7,8 +7,9 @@ enum LocalEndpoints {
 
     static func response(for request: RequestData, engine: ProxyEngine, localAddress: SocketAddress?, direct: Bool) -> ResponseData? {
         let host = request.host.lowercased()
-        let toProxy = (host == "localhost" || host == "127.0.0.1" || NetworkInfo.localAddresses().contains(host)
-                       || host == NetworkInfo.bonjourName().lowercased()) && request.port == engine.port
+        // Runs for every request: the Mac's own name (a question to the system) only for .local hosts on this port
+        let toProxy = request.port == engine.port && (host == "localhost" || host == "127.0.0.1" || NetworkInfo.localAddresses().contains(host)
+                       || host.hasSuffix(".local") && host == NetworkInfo.bonjourName().lowercased())
         guard direct || magicHosts.contains(host) || toProxy else { return nil }
         let proxyHost = localAddress?.ipAddress.flatMap { $0 == "127.0.0.1" ? nil : $0 } ?? NetworkInfo.primaryAddress() ?? "127.0.0.1"
 
