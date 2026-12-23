@@ -6,3 +6,4 @@ windows/**/bin/
 windows/**/obj/
 .build-asan/
 .build-tsan/
+symbols/
