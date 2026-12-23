@@ -4,6 +4,12 @@ import SnifixCore
 import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    #if DEBUG
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if QuietWindows.isOn { NSApp.setActivationPolicy(.prohibited) }
+    }
+    #endif
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         scheduleSnapshot()
@@ -73,6 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     model.comparePair = ComparePair(a: pair[0], b: pair[1])
                 }
                 for id in (env["SNIFIX_SNAPSHOT_WINDOWS"] ?? "").split(separator: ",") {
+                    // The Settings scene has no window id: its view goes into a plain window
+                    if id == "settings" {
+                        let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environment(model).tint(Theme.gold)))
+                        w.title = "Settings"; w.isReleasedWhenClosed = false; w.orderFront(nil)
+                        continue
+                    }
                     BreakpointWindowOpener.openWindow?(String(id))
                 }
                 // Regression check: delete every rule while its editor is on screen
@@ -116,6 +128,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct SnifixApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @UIState private var model = AppModel.shared
+
+    #if DEBUG
+    init() { QuietWindows.start() }
+    #endif
 
     var body: some Scene {
         WindowGroup("Snifix", id: "main") {

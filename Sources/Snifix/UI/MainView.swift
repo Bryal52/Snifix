@@ -490,9 +490,11 @@ struct FilterIconButton: View {
 }
 
 /// Star toggle and note marker in the first column of the list.
+/// The model is passed in, not read from the environment: macOS sometimes builds Table cells before the
+/// environment reaches them, and a missing AppModel there crashes the app.
 struct StarCell: View {
     let row: FlowRow
-    @Environment(AppModel.self) private var model
+    let model: AppModel
 
     var body: some View {
         HStack(spacing: 3) {
@@ -790,7 +792,7 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("sidebarExpanded") private var expandedRaw = "Mac"
     @UIState private var renaming: SidebarDevice?
-    @UIState private var headerHover = false
+    @AppStorage("devicesCollapsed") private var devicesCollapsed = false
     @UIState private var renameText = ""
 
     var body: some View {
@@ -813,10 +815,10 @@ struct SidebarView: View {
             Section {
                 // With Mac capture off Snifix is for phones: its own Edit & Send requests stay in All Requests only
                 let devices = model.settings.macCapture ? model.deviceTree : model.deviceTree.filter { $0.key != "Mac" }
-                if devices.isEmpty {
+                if devices.isEmpty && !devicesCollapsed {
                     Text("No requests yet").font(.system(size: 11.5)).foregroundStyle(.tertiary)
                 }
-                ForEach(devices) { device in
+                ForEach(devicesCollapsed ? [] : devices) { device in
                     // Device → its domains. App names come from User-Agent and say little ("Dart" for every Flutter app)
                     DisclosureGroup(isExpanded: expanded(device.key)) {
                         ForEach(device.hosts) { h in hostRow(h, tag: .deviceHost(device.key, h.name)) }
@@ -826,10 +828,13 @@ struct SidebarView: View {
                     }
                 }
             } header: {
-                HStack {
+                HStack(spacing: 8) {
                     Text("Devices")
-                    Spacer()
-                    // Like the system's section chevrons: visible only while the pointer is over the header
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { devicesCollapsed.toggle() }
+                    // Both controls are always visible. The system's own section arrow shows up only under the
+                    // pointer, so it is turned off (collapsible(false)) and replaced with this one
                     Menu {
                         Picker("Sort", selection: $model.sidebarSort) {
                             ForEach(SidebarSort.allCases) { Text($0.rawValue).tag($0) }
@@ -845,11 +850,18 @@ struct SidebarView: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("Sort: \(model.sidebarSort.rawValue)")
-                    .opacity(headerHover ? 1 : 0)
+                    Button { devicesCollapsed.toggle() } label: {
+                        Image(systemName: devicesCollapsed ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 14, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(devicesCollapsed ? "Show devices" : "Hide devices")
                 }
-                .contentShape(Rectangle())
-                .onHover { headerHover = $0 }
+                .padding(.trailing, 9) // in line with the request counts below
             }
+            .collapsible(false)
         }
         .listStyle(.sidebar)
         .alert("Device Name", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -1017,7 +1029,7 @@ struct FlowTable: View {
                 Table(model.visibleRows, selection: $model.selection, sortOrder: $model.sortOrder) {
                     TableColumn("#", value: \.id) { r in
                         HStack(spacing: 4) {
-                            StarCell(row: r)
+                            StarCell(row: r, model: model)
                             Text("\(r.id)").foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
