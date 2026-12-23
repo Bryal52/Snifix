@@ -46,6 +46,7 @@ block.blockMode = .notFound
 rules.rules = [local, rewrite, script, block]
 rules.sslBypass = []
 let engine = ProxyEngine(ca: ca, sink: sink, rules: rules, settings: settings)
+engine.accessCheckInterval = 1
 try engine.start()
 
 var failures = 0
@@ -655,6 +656,10 @@ if lan != "127.0.0.1" && NetworkInfo.isPrivate(lan) {
     }
     let revoked = shell("(printf 'CONNECT example.com:80 HTTP/1.1\\r\\n\\r\\n'; sleep 4; printf 'GET / HTTP/1.1\\r\\nHost: example.com\\r\\n\\r\\n'; sleep 3) | nc -w 8 127.0.0.1 19090")
     check("Taking access away closes the device's open connections", revoked.contains("200 Connection established") && !revoked.contains("Example Domain"), revoked)
+    // Nothing changes in the settings here: the approval simply runs out 2 seconds after the tunnel opens
+    s3.approvedAt = ["127.0.0.1": Date().addingTimeInterval(2 - ProxySettings.approvalLifetime)]; engine.settings = s3
+    let expired = shell("(printf 'CONNECT example.com:80 HTTP/1.1\\r\\n\\r\\n'; sleep 5; printf 'GET / HTTP/1.1\\r\\nHost: example.com\\r\\n\\r\\n'; sleep 3) | nc -w 8 127.0.0.1 19090")
+    check("An approval that runs out closes the device's open connections", expired.contains("200 Connection established") && !expired.contains("Example Domain"), expired)
     ClientResolver.loopbackIsRemote.withLockedValue { $0 = false }
 }
 Thread.sleep(forTimeInterval: 1)

@@ -29,6 +29,11 @@ public struct ProxySettings: Codable, Sendable, Equatable {
     /// (another device may have got the same address from the router by then).
     public var approvedAt: [String: Date] = [:]
     public static let approvalLifetime: TimeInterval = 30 * 86400
+    /// Allowed by the user, and not longer ago than the lifetime.
+    func isApproved(_ address: String) -> Bool {
+        approvedClients.contains(address)
+            && Date().timeIntervalSince(approvedAt[address] ?? .distantPast) < Self.approvalLifetime
+    }
     public init() {}
 
     public enum RemoteAccess: String, Codable, CaseIterable, Sendable { case ask, always, never }
@@ -93,6 +98,9 @@ public final class ProxyEngine: @unchecked Sendable {
     private let group = MultiThreadedEventLoopGroup(numberOfThreads: max(2, System.coreCount / 2))
     var loopGroup: EventLoopGroup { group }
     private var serverChannel: Channel?
+    private var accessCheck: RepeatedTask?
+    /// Seconds between checks for approvals that ran out. Set before `start()`.
+    public var accessCheckInterval: Int64 = 30
     private let state: NIOLockedValueBox<(rules: RulesDocument, settings: ProxySettings, recording: Bool)>
     private let nextID = NIOLockedValueBox(1)
     private let trust = NIOLockedValueBox(TrustState())
@@ -178,9 +186,17 @@ public final class ProxyEngine: @unchecked Sendable {
                 }
             }
         serverChannel = try bootstrap.bind(host: "0.0.0.0", port: settings.port).wait()
+        // An approval can run out while a tunnel stays open
+        let every = TimeAmount.seconds(accessCheckInterval)
+        accessCheck = group.next().scheduleRepeatedTask(initialDelay: every, delay: every) { [weak self] _ in
+            guard let self else { return }
+            self.closeDisallowed(self.settings)
+        }
     }
 
     public func stop() {
+        accessCheck?.cancel()
+        accessCheck = nil
         try? serverChannel?.close().wait()
         serverChannel = nil
     }
@@ -194,7 +210,7 @@ public final class ProxyEngine: @unchecked Sendable {
     private func closeDisallowed(_ s: ProxySettings) {
         if s.remoteAccess == .always { return }
         let stale = remoteChannels.withLockedValue { c in
-            c.filter { s.remoteAccess == .never || !s.approvedClients.contains($0.key) }.flatMap { Array($0.value.values) }
+            c.filter { s.remoteAccess == .never || !s.isApproved($0.key) }.flatMap { Array($0.value.values) }
         }
         for channel in stale { channel.close(promise: nil) }
     }
@@ -229,8 +245,7 @@ public final class ProxyEngine: @unchecked Sendable {
         case .always: return true
         case .never: return false
         case .ask:
-            if s.approvedClients.contains(client.address),
-               Date().timeIntervalSince(s.approvedAt[client.address] ?? .distantPast) < ProxySettings.approvalLifetime { return true }
+            if s.isApproved(client.address) { return true }
             let first = access.withLockedValue { a -> Bool in
                 if a.denied.contains(client.address) || a.asked.contains(client.address) { return false }
                 a.asked.insert(client.address)
@@ -243,6 +258,7 @@ public final class ProxyEngine: @unchecked Sendable {
 
     public func denyClient(_ address: String) {
         access.withLockedValue { _ = $0.denied.insert(address) }
+        closeDisallowed(settings)
     }
 
     /// Forgets earlier answers, so the device is asked about again on its next request.

@@ -1409,8 +1409,7 @@ final class AppModel {
         guard let data = try? enc.encode(value) else { return }
         // Mocks may hold real answers: only this user reads them, wherever the folder's own permissions end up
         let url = supportDirectory.appendingPathComponent(name)
-        try? data.write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        SecureFile.replace(url, with: data)
     }
 
     private static func load<T: Decodable>(_ type: T.Type, _ name: String, in dir: URL) -> T? {
@@ -1437,6 +1436,14 @@ final class Flag: @unchecked Sendable {
 
 /// Files with intercepted data (sessions, HAR, bodies) are readable by this user only.
 enum SecureFile {
+    /// Private from its first byte, and swapped in whole: a crash midway leaves the old file.
+    static func replace(_ url: URL, with data: Data) {
+        let fm = FileManager.default
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+        guard fm.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
+        if rename(temp.path, url.path) != 0 { try? fm.removeItem(at: temp) }
+    }
+
     static func write(_ data: Data, to url: URL) {
         let fm = FileManager.default
         try? fm.removeItem(at: url)
