@@ -120,12 +120,13 @@ events, counts and rule kinds only — never URLs, hosts, addresses, headers, bo
 
 ## Security status
 Accepted exceptions: approval by IP, PAC over HTTP, old CA key copies in Time Machine, no Name Constraints, global
-"Verify server certificates" switch, signing key usable by user-level malware. Open small items: HAR doesn't redact
-custom token headers/JSON bodies, script log/result size unbounded, JS memory in the 2 s window, PAC/cert-page access
-side effect, trailing-dot hosts, rules skip bodies > 64 MB, Map Local folder reads whole file, Windows debug env vars
-(`SNIFIX_HOME`, `SNIFIX_SNAPSHOT`) active in release builds.
+"Verify server certificates" switch, signing key usable by user-level malware. Open small items: Copy for Jira
+doesn't redact tokens inside JSON bodies, PAC/cert-page access side effect, rules skip bodies > 64 MB, Windows debug env
+vars (`SNIFIX_HOME`, `SNIFIX_SNAPSHOT`) active in release builds, Windows not checked for the holes closed in Mac 1.4.2.
+Keep: every upstream connect goes through `ProxyLimits.isForbidden`; anything from an app that goes into a header, an
+address, cURL or Jira goes through `WireText`/quoting.
 
 ## Performance notes
 - The list is updated row by row (`updateVisible`, `DeviceTotals`); `refreshVisible`/`rebuildSummaries` go over all rows, so call them only when a filter or many rows change.
 - Caches filled while a view draws must be `@ObservationIgnored`, else every write redraws the whole list.
-- `build.sh` strips symbol names from the app (half its size). `dist/Snifix-<version>.symbols` keeps them: `atos -o <that file> -l <load address> <address>`. The next build empties `dist/`, so keep the file of a released version.
+- `build.sh` strips symbol names from the app (half its size). `dist/Snifix-<version>.symbols` keeps them: `atos -o <that file> -l <load address> <address>`. The next build empties `dist/`, so the file of a released version is copied to `symbols/` (not in git).
